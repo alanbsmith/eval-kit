@@ -39,7 +39,12 @@ export type McpServerConfig = z.infer<typeof McpServerConfigSchema>;
 export const SnapshotSchema = z.looseObject({
   /** Identifies the data the tools read, e.g. a graph snapshot. */
   id: z.string().min(1),
-  version: z.string().min(1).optional(),
+  /**
+   * Version of that data. Required because it is part of the config hash:
+   * bumping it when the data changes gives the new runs a new hash.
+   * Not checked against the server yet.
+   */
+  version: z.string().min(1),
 });
 export type Snapshot = z.infer<typeof SnapshotSchema>;
 

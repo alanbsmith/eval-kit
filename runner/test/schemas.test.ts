@@ -25,6 +25,14 @@ describe("config", () => {
     expect(parseConfig({ ...base, snapshot: { id: "g", version: "2" } }).hash).not.toBe(a);
   });
 
+  it("snapshot is optional, but needs a version when given", () => {
+    expect(() => parseConfig(base)).not.toThrow();
+    expect(() => parseConfig({ ...base, snapshot: { id: "g" } })).toThrow(/version/);
+    expect(() => parseConfig({ ...base, snapshot: { id: "g", version: "" } })).toThrow(/version/);
+    const v1 = parseConfig({ ...base, snapshot: { id: "g", version: "1" } }).hash;
+    expect(parseConfig({ ...base, snapshot: { id: "g", version: "2" } }).hash).not.toBe(v1);
+  });
+
   it("hash ignores labels, run counts and transport retries", () => {
     const a = parseConfig(base).hash;
     const b = parseConfig({ ...base, name: "renamed", repeats: 5, concurrency: 4, settings: { maxRetries: 0 } }).hash;

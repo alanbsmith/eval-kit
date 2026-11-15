@@ -17,7 +17,7 @@ Each invocation writes `runs/<timestamp>_<hash12>.jsonl` (traces) and `.config.j
 
 ## Formats (`src/schemas/`, Zod, all at `schemaVersion: 1`)
 - **Case** (`case.ts`): `id`, `turns` (exactly one user turn for now), optional `expected`. Extra fields are kept. `schemaVersion` is optional in case files and defaults to 1, so hand-written cases can leave it out.
-- **Config** (`config.ts`): `schemaVersion` (required), `model` (`provider:model`), `system`, `settings`, `maxSteps`, `repeats`, `concurrency`, `mcpServers[]` (`command`, `args`, `env` with `${VAR}` expansion, `cwd`, `allowTools`), `snapshot`.
+- **Config** (`config.ts`): `schemaVersion` (required), `model` (`provider:model`), `system`, `settings`, `maxSteps`, `repeats`, `concurrency`, `mcpServers[]` (`command`, `args`, `env` with `${VAR}` expansion, `cwd`, `allowTools`), `snapshot` (optional; when given, `id` and `version` are both required, and the version is part of the hash, so bump it whenever the data changes).
   - **Hash** = SHA-256 of canonical JSON after defaults, over what can change a single run's behaviour. `name`, `repeats`, `concurrency` and `settings.maxRetries` are left out, so traces with the same hash are comparable.
 - **Trace** (`trace.ts`, always written with `schemaVersion: 1`): ids, config hash, resolved provider/model and settings (with `ignoredSettings` the provider dropped), snapshot, MCP server versions, the exact tool list, turns → steps → tool calls (args, `executed`, raw MCP result, latency, error), final answer, usage, stop reason. A turn that hits `maxSteps` records the last step's tool calls with `executed: false` without running them.
 
