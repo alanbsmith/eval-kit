@@ -45,8 +45,11 @@ export function toolResult(
   } as MockResult;
 }
 
-/** A Model backed by the AI SDK's mock, going through the real adapter code. */
-export function mockModel(results: MockResult[]): { model: Model; mock: MockLanguageModelV4 } {
+/**
+ * A Model backed by the AI SDK's mock, going through the real adapter code.
+ * Each call returns the next scripted result, or throws it if it's an Error.
+ */
+export function mockModel(results: (MockResult | Error)[]): { model: Model; mock: MockLanguageModelV4 } {
   const queue = [...results];
   const mock = new MockLanguageModelV4({
     provider: "mock",
@@ -54,6 +57,7 @@ export function mockModel(results: MockResult[]): { model: Model; mock: MockLang
     doGenerate: async () => {
       const next = queue.shift();
       if (!next) throw new Error("mock model: no more scripted responses");
+      if (next instanceof Error) throw next;
       return next;
     },
   });

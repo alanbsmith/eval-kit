@@ -245,7 +245,7 @@ describe("runEval cost tracking", () => {
     // One at a time; with concurrency N, up to N in-flight runs can finish past the cap.
     opts.loaded.config.concurrency = 1;
     const summary = await runEval({ ...opts, model, maxCostUsd: 0.0005 });
-    expect(summary).toMatchObject({ traces: 2, notStarted: 3, stoppedBy: "max-cost" });
+    expect(summary).toMatchObject({ traces: 2, notStarted: 3, stopped: { by: "max-cost" } });
     expect(mock.doGenerateCalls).toHaveLength(2);
   });
 
@@ -261,7 +261,7 @@ describe("runEval cost tracking", () => {
     const summary = await runEval({ ...opts, model, maxCostUsd: 0.0005, onTrace: (t) => traces.push(t) });
     expect(traces[0]!.costUsd).toBeNull();
     // known spend: 0, then 0.0003, then 0.0006 >= cap, so 3 runs and 2 never start
-    expect(summary).toMatchObject({ traces: 3, notStarted: 2, stoppedBy: "max-cost", costUsd: null });
+    expect(summary).toMatchObject({ traces: 3, notStarted: 2, stopped: { by: "max-cost" }, costUsd: null });
   });
 
   it("refuses a spend cap it can't enforce, before any model call", async () => {

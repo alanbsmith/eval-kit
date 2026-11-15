@@ -27,19 +27,25 @@ export function canonicalJson(value: unknown): string {
 }
 
 /**
+ * Config fields that don't change what a single run does, so they're left out
+ * of the hash: a label, how many runs and how they're scheduled, and costs.
+ * `settings.maxRetries` (transport retries) is left out too.
+ */
+export const UNHASHED_CONFIG_KEYS = ["name", "repeats", "concurrency", "maxConsecutiveErrors", "pricing"] as const;
+
+/**
  * SHA-256 of the parts of the config that can change what a single run does,
- * so traces with the same hash are comparable. Left out: `name` (a label),
- * `repeats` and `concurrency` (how many runs, not what each does),
- * `settings.maxRetries` (transport retries), and `pricing` (only used for costs). Hashed after defaults are filled
- * in, so an explicit default hashes like an omitted one. `${VAR}` env
- * references are hashed unexpanded, so secrets never enter the hash.
+ * so traces with the same hash are comparable (see `UNHASHED_CONFIG_KEYS`).
+ * Hashed after defaults are filled in, so an explicit default hashes like an
+ * omitted one. `${VAR}` env references are hashed unexpanded, so secrets never
+ * enter the hash.
  */
 export function hashConfig(config: RunConfig): string {
-  const { name: _name, repeats: _repeats, concurrency: _concurrency, pricing: _pricing, settings, ...rest } = config;
-  const { maxRetries: _maxRetries, ...modelSettings } = settings;
-  return createHash("sha256")
-    .update(canonicalJson({ ...rest, settings: modelSettings }))
-    .digest("hex");
+  const hashed: Record<string, unknown> = { ...config };
+  for (const key of UNHASHED_CONFIG_KEYS) delete hashed[key];
+  const { maxRetries: _maxRetries, ...modelSettings } = config.settings;
+  hashed.settings = modelSettings;
+  return createHash("sha256").update(canonicalJson(hashed)).digest("hex");
 }
 
 export function parseConfig(raw: unknown, baseDir = process.cwd()): LoadedConfig {

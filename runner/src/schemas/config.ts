@@ -79,6 +79,11 @@ export const RunConfigSchema = z.strictObject({
   repeats: z.number().int().positive().default(1),
   /** Runs (case × repeat) executed at once. */
   concurrency: z.number().int().positive().default(1),
+  /**
+   * Stop starting runs after this many consecutive failed runs (traces with an
+   * `error`), or at once on a fatal error such as a bad API key. 0 turns it off.
+   */
+  maxConsecutiveErrors: z.number().int().min(0).default(3),
   mcpServers: z.array(McpServerConfigSchema).default([]),
   snapshot: SnapshotSchema.optional(),
   /**

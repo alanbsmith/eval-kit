@@ -6,7 +6,10 @@ export function errorMessage(err: unknown): string {
 }
 
 export function toErrorTrace(stage: ErrorTrace["stage"], err: unknown): ErrorTrace {
-  return { stage, name: err instanceof Error ? err.name : "Error", message: errorMessage(err) };
+  const trace: ErrorTrace = { stage, name: err instanceof Error ? err.name : "Error", message: errorMessage(err) };
+  // Any error may say it's fatal (the model layer's ModelError does); no import needed.
+  if (typeof err === "object" && err !== null && "fatal" in err && err.fatal === true) trace.fatal = true;
+  return trace;
 }
 
 export function emptyUsage(): Usage {

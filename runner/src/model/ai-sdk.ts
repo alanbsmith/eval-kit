@@ -4,6 +4,9 @@
  */
 import { anthropic } from "@ai-sdk/anthropic";
 import {
+  APICallError,
+  LoadAPIKeyError,
+  RetryError,
   createProviderRegistry,
   dynamicTool,
   generateText,
@@ -15,7 +18,7 @@ import {
   type ToolSet,
 } from "ai";
 import type { FinishReason, Usage, Warning } from "../schemas/trace.js";
-import type { Message, Model, ModelRequest, ModelResponse } from "./types.js";
+import { ModelError, type Message, type Model, type ModelRequest, type ModelResponse } from "./types.js";
 
 // Warnings are recorded per step in the trace; the CLI prints each distinct one once.
 // Respect a logger the host app set itself.
@@ -84,6 +87,8 @@ export function fromLanguageModel(lm: LanguageModel, provider: string, modelId: 
         maxRetries,
         abortSignal: req.abortSignal,
         ...callSettings,
+      }).catch((err: unknown) => {
+        throw toModelError(err);
       });
       return {
         text: result.text,
@@ -98,6 +103,21 @@ export function fromLanguageModel(lm: LanguageModel, provider: string, modelId: 
       };
     },
   };
+}
+
+/** Statuses where retrying can't succeed: authentication, permission, unknown model. */
+const FATAL_STATUS = new Set([401, 403, 404]);
+
+/**
+ * Wrap an AI SDK error so the runner can tell a setup failure (every run would
+ * fail the same way) from one worth counting. 400 isn't fatal: some depend on
+ * the case, like a prompt that's too long.
+ */
+function toModelError(err: unknown): ModelError {
+  const last = RetryError.isInstance(err) ? err.lastError : err;
+  const statusCode = APICallError.isInstance(last) ? (last.statusCode ?? null) : null;
+  const fatal = LoadAPIKeyError.isInstance(last) || (statusCode !== null && FATAL_STATUS.has(statusCode));
+  return new ModelError(err, { fatal });
 }
 
 function toModelMessages(messages: Message[]): ModelMessage[] {

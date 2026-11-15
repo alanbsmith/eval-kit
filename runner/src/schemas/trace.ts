@@ -95,6 +95,12 @@ export const ErrorTraceSchema = z.strictObject({
   stage: z.enum(["model", "mcp", "runner"]),
   name: z.string(),
   message: z.string(),
+  /**
+   * True when retrying can't succeed (authentication, permission, unknown
+   * model), so the batch stops at once; absent otherwise. Optional, so traces
+   * without it stay valid at the same `schemaVersion`.
+   */
+  fatal: z.boolean().optional(),
 });
 export type ErrorTrace = z.infer<typeof ErrorTraceSchema>;
 

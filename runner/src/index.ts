@@ -1,8 +1,16 @@
 export * from "./schemas/index.js";
-export { canonicalJson, hashConfig, loadCases, loadConfig, parseCases, parseConfig } from "./config/load.js";
+export {
+  UNHASHED_CONFIG_KEYS,
+  canonicalJson,
+  hashConfig,
+  loadCases,
+  loadConfig,
+  parseCases,
+  parseConfig,
+} from "./config/load.js";
 export type { LoadedConfig } from "./config/load.js";
 export { runEval } from "./runner/run.js";
-export type { RunOptions, RunStart, RunSummary } from "./runner/run.js";
+export type { RunOptions, RunStart, RunStop, RunSummary } from "./runner/run.js";
 export { BuiltInAgent } from "./agent/loop.js";
 export type { AgentAdapter, AgentStep, AgentTurn, TurnInput } from "./agent/loop.js";
 export { McpHost } from "./mcp/host.js";
