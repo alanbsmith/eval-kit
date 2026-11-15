@@ -1,0 +1,9 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "workspaces": {
+    "runner": {
+      "entry": ["examples/**/server.mjs"],
+      "project": ["src/**/*.ts", "test/**/*.ts", "examples/**/*.mjs"]
+    }
+  }
+}

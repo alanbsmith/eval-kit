@@ -1,0 +1,7 @@
+packages:
+  - runner
+
+# esbuild's install script only verifies its prebuilt binary; tsx and vitest work without it.
+allowBuilds:
+  esbuild: false
+engineStrict: true
