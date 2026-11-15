@@ -89,6 +89,10 @@ pnpm install   # also installs the git hooks
   - `typescript/no-unsafe-type-assertion`: it flags the intentional casts at SDK and JSON boundaries.
 - **knip** (`knip.json`) finds dead code and unused dependencies.
 - **CI** (`.github/workflows/ci.yml`) runs `pnpm check` on pushes to `main` and on pull requests, and checks every commit message in a pull request. Tests use mock models, so CI needs no API key.
+- **GitHub Actions security:**
+  - Every external action is pinned to a full commit SHA with its release in a comment, like `actions/checkout@3d3c42e… # v7.0.1`, because version tags can be moved to other code. Look up a release's SHA with `gh api repos/OWNER/REPO/git/ref/tags/TAG` (dereference it if it's an annotated tag).
+  - Dependabot (`.github/dependabot.yml`) opens a weekly grouped PR that updates the SHAs and comments, waiting 7 days after each release.
+  - The **Actions audit** workflow (`.github/workflows/actions-audit.yml`) runs [zizmor](https://docs.zizmor.sh/) for security issues and [actionlint](https://github.com/rhysd/actionlint) for mistakes whenever `.github/` changes, and weekly. To run them locally: `brew install zizmor actionlint`, then `GH_TOKEN=$(gh auth token) zizmor .github` and `actionlint`. Without a token, zizmor runs offline and skips the checks that verify pinned SHAs and known-vulnerable actions.
 
 ### Commits
 
