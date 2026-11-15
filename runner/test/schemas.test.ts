@@ -20,6 +20,15 @@ describe("config", () => {
     const a = parseConfig(base).hash;
     expect(parseConfig({ ...base, model: "anthropic:claude-haiku-5-5" }).hash).not.toBe(a);
     expect(parseConfig({ ...base, settings: { temperature: 1 } }).hash).not.toBe(a);
+    expect(parseConfig({ ...base, system: "be brief" }).hash).not.toBe(a);
+    expect(parseConfig({ ...base, maxSteps: 3 }).hash).not.toBe(a);
+    expect(parseConfig({ ...base, snapshot: { id: "g", version: "2" } }).hash).not.toBe(a);
+  });
+
+  it("hash ignores labels, run counts and transport retries", () => {
+    const a = parseConfig(base).hash;
+    const b = parseConfig({ ...base, name: "renamed", repeats: 5, concurrency: 4, settings: { maxRetries: 0 } }).hash;
+    expect(b).toBe(a);
   });
 
   it("rejects bad model strings, unknown keys and duplicate servers", () => {

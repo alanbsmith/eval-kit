@@ -39,6 +39,13 @@ describe("McpHost.call", () => {
     }
   });
 
+  it("reports unknown and filtered-out tools to the model as errors", async () => {
+    for (const name of ["no_such_tool", "delete_node"]) {
+      const r = await host.call(name, {});
+      expect(r).toMatchObject({ server: null, isError: true, output: `Error: tool "${name}" is not available` });
+    }
+  });
+
   it("derives the model tool list from the recorded tool info", () => {
     expect(host.tools.map((t) => t.name)).toEqual(host.toolInfo.map((t) => t.name));
     expect(host.tools[0]).toMatchObject({ name: "search_nodes", inputSchema: { type: "object" } });

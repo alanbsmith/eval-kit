@@ -66,6 +66,37 @@ export class BuiltInAgent implements AgentAdapter {
 
       if (res.toolCalls.length === 0) {
         stopReason = stopReasonFor(res.finishReason);
+        if (stopReason === "error") {
+          error = {
+            stage: "model",
+            name: "ModelFinishError",
+            message: `model finished with reason "error"${res.rawFinishReason ? ` (${res.rawFinishReason})` : ""}`,
+          };
+        }
+        break;
+      }
+
+      if (i === maxSteps - 1) {
+        // Out of steps: no model call follows, so running the tools would only cost time.
+        // Record what was asked for, and give each call a result so history stays valid.
+        const reason = `not run: maxSteps (${maxSteps}) reached`;
+        for (const call of res.toolCalls) {
+          step.toolCalls.push({
+            id: call.id,
+            name: call.name,
+            server: null,
+            args: call.args,
+            executed: false,
+            result: null,
+            isError: false,
+            error: null,
+            latencyMs: 0,
+          });
+        }
+        history.push({
+          role: "tool",
+          results: res.toolCalls.map((c) => ({ id: c.id, name: c.name, output: `Error: ${reason}`, isError: true })),
+        });
         break;
       }
 
@@ -78,6 +109,7 @@ export class BuiltInAgent implements AgentAdapter {
           name: call.name,
           server: r.server,
           args: call.args,
+          executed: true,
           result: r.result,
           isError: r.isError,
           error: r.error,

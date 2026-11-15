@@ -23,7 +23,9 @@ if (globalThis.AI_SDK_LOG_WARNINGS === undefined) globalThis.AI_SDK_LOG_WARNINGS
 
 /**
  * Supported providers: the `provider` prefix of a model spec → the AI SDK
- * provider and the env var holding its API key. Adding a provider is one entry.
+ * provider and the env var holding its API key. To add a provider, add an
+ * entry here and the same key to `registry` below; `satisfies` makes a
+ * missing registry key a compile error.
  */
 const PROVIDERS = {
   anthropic: { sdk: anthropic, apiKeyEnv: "ANTHROPIC_API_KEY" },

@@ -107,7 +107,7 @@ export class McpHost implements ToolExecutor {
     const conn = this.owner.get(name);
     if (!conn) {
       const error = `tool "${name}" is not available`;
-      return { server: null, result: null, isError: true, error, latencyMs: 0, output: error };
+      return { server: null, result: null, isError: true, error, latencyMs: 0, output: `Error: ${error}` };
     }
     const toolArgs = args ?? {};
     if (!isJsonObject(toolArgs)) {

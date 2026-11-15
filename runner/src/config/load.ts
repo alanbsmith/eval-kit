@@ -26,11 +26,17 @@ export function canonicalJson(value: unknown): string {
 }
 
 /**
- * SHA-256 of the parsed config (defaults filled in), so `{}` and an explicit
- * default hash the same. `${VAR}` env references are hashed unexpanded.
+ * SHA-256 of the parts of the config that can change what a single run does,
+ * so traces with the same hash are comparable. Left out: `name` (a label),
+ * `repeats` and `concurrency` (how many runs, not what each does), and
+ * `settings.maxRetries` (transport retries). Hashed after defaults are filled
+ * in, so an explicit default hashes like an omitted one. `${VAR}` env
+ * references are hashed unexpanded, so secrets never enter the hash.
  */
 export function hashConfig(config: RunConfig): string {
-  return createHash("sha256").update(canonicalJson(config)).digest("hex");
+  const { name: _name, repeats: _repeats, concurrency: _concurrency, settings, ...rest } = config;
+  const { maxRetries: _maxRetries, ...modelSettings } = settings;
+  return createHash("sha256").update(canonicalJson({ ...rest, settings: modelSettings })).digest("hex");
 }
 
 export function parseConfig(raw: unknown, baseDir = process.cwd()): LoadedConfig {

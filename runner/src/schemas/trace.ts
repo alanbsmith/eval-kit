@@ -20,10 +20,15 @@ export const ToolCallTraceSchema = z.strictObject({
   /** Provider-assigned tool call id. */
   id: z.string(),
   name: z.string(),
-  /** MCP server that handled the call; null if the tool was unknown or not allowed. */
+  /** MCP server that handled the call; null if the tool was unknown, not allowed, or not run. */
   server: z.string().nullable(),
   args: z.unknown(),
-  /** Raw MCP `CallToolResult`, unmodified. Null when the call threw. */
+  /**
+   * False when the model asked for the call on the last allowed step: the
+   * turn ended at `maxSteps`, so it was not run and `result` is null.
+   */
+  executed: z.boolean(),
+  /** Raw MCP `CallToolResult`, unmodified. Null when the call threw or was not run. */
   result: z.unknown().nullable(),
   /** True if the server reported `isError` or the call threw. */
   isError: z.boolean(),

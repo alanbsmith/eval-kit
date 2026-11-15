@@ -61,14 +61,44 @@ describe("BuiltInAgent", () => {
     expect(history.map((m) => m.role)).toEqual(["user", "assistant", "tool", "assistant", "tool", "assistant"]);
   });
 
-  it("stops at maxSteps with no answer", async () => {
-    const call = (id: string) => toolResult([{ id, name: "search", args: {} }]);
+  it("stops at maxSteps with no answer and doesn't run last-step tools", async () => {
+    const call = (id: string) => toolResult([{ id, name: "search", args: { id } }]);
     const { model } = mockModel([call("a"), call("b")]);
+    const ran: unknown[] = [];
     const agent = new BuiltInAgent({ model, system: "", settings, maxSteps: 2 });
-    const t = await agent.runTurn({ index: 0, turn, history: [], tools: fakeTools({ search: () => ({}) }) });
+    const history: Message[] = [];
+    const t = await agent.runTurn({ index: 0, turn, history, tools: fakeTools({ search: (a) => (ran.push(a), {}) }) });
     expect(t.stopReason).toBe("max_steps");
     expect(t.output).toBeNull();
+    expect(t.error).toBeNull();
     expect(t.steps).toHaveLength(2);
+    expect(ran).toEqual([{ id: "a" }]);
+    expect(t.steps[0]!.toolCalls[0]).toMatchObject({ executed: true, server: "fake" });
+    expect(t.steps[1]!.toolCalls[0]).toMatchObject({
+      id: "b",
+      args: { id: "b" },
+      executed: false,
+      server: null,
+      result: null,
+      isError: false,
+      latencyMs: 0,
+    });
+    // every tool call in history has a matching result, so the conversation stays valid
+    expect(history.at(-1)).toMatchObject({ role: "tool", results: [{ id: "b", isError: true }] });
+  });
+
+  it("records an error when the model finishes with reason error", async () => {
+    const { model } = mockModel([
+      { ...textResult(""), finishReason: { unified: "error", raw: "overloaded" } } as ReturnType<typeof textResult>,
+    ]);
+    const agent = new BuiltInAgent({ model, system: "", settings, maxSteps: 3 });
+    const t = await agent.runTurn({ index: 0, turn, history: [], tools: fakeTools({}) });
+    expect(t.stopReason).toBe("error");
+    expect(t.error).toEqual({
+      stage: "model",
+      name: "ModelFinishError",
+      message: 'model finished with reason "error" (overloaded)',
+    });
   });
 
   it("passes tool errors back to the model and keeps going", async () => {
