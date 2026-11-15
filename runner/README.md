@@ -1,4 +1,4 @@
-# @eval-kit/runner
+# @alanbsmith/eval-kit-runner
 
 Runs eval cases against a model with MCP tools and writes one JSONL trace line per run. No grading: graders read the traces afterward.
 
