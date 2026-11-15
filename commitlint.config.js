@@ -1,10 +1,11 @@
 /**
- * Conventional Commits: `type(scope): subject`, e.g. `fix(runner): record model finish errors`.
- * Scope is optional; when given it must name a package or area below.
+ * Conventional Commits with a Sentence-case subject, e.g. `fix(runner): Record model finish errors`.
+ * Scope is optional and names a package; leave it out for repo-wide changes (`chore: Add CI workflow`).
  */
 export default {
   extends: ["@commitlint/config-conventional"],
   rules: {
-    "scope-enum": [2, "always", ["runner", "repo", "ci", "deps"]],
+    "subject-case": [2, "always", "sentence-case"],
+    "scope-enum": [2, "always", ["runner"]],
   },
 };
