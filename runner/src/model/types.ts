@@ -65,3 +65,19 @@ export interface Model {
   readonly modelId: string;
   generate(request: ModelRequest): Promise<ModelResponse>;
 }
+
+/**
+ * A model call that failed. `fatal` means retrying can't succeed, so every
+ * run would fail the same way: an authentication or permission failure, an
+ * unknown model, or a missing API key. Keeps the original error's name and
+ * message for traces.
+ */
+export class ModelError extends Error {
+  readonly fatal: boolean;
+
+  constructor(cause: unknown, opts: { fatal: boolean }) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = cause instanceof Error ? cause.name : "Error";
+    this.fatal = opts.fatal;
+  }
+}

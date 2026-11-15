@@ -17,9 +17,9 @@ Each invocation writes `runs/<timestamp>_<hash12>.jsonl` (traces) and `.config.j
 ## Formats (`src/schemas/`, Zod; cases and configs at `schemaVersion: 1`, traces at `2`)
 
 - **Case** (`case.ts`): `id`, `turns` (exactly one user turn for now), optional `expected`. Extra fields are kept. `schemaVersion` is optional in case files and defaults to 1, so hand-written cases can leave it out.
-- **Config** (`config.ts`): `schemaVersion` (required), `model` (`provider:model`), `system`, `settings`, `maxSteps`, `repeats`, `concurrency`, `mcpServers[]` (`command`, `args`, `env` with `${VAR}` expansion, `cwd`, `allowTools`), `snapshot` (optional; when given, `id` and `version` are both required, and the version is part of the hash, so bump it whenever the data changes), `pricing` (optional prices by model id, USD per million tokens; see Cost controls).
-  - **Hash** = SHA-256 of canonical JSON after defaults, over what can change a single run's behavior. `name`, `repeats`, `concurrency`, `settings.maxRetries` and `pricing` are left out, so traces with the same hash are comparable.
-- **Trace** (`trace.ts`, always written with `schemaVersion: 2`): ids, config hash, resolved provider/model and settings (with `ignoredSettings` the provider dropped) and the `price` used, snapshot and `snapshotStatus`, MCP server versions and reported snapshots, the exact tool list, turns → steps → tool calls (args, `executed`, raw MCP result, latency, error), final answer, usage, cost (`costUsd` per step and per run), stop reason. A turn that hits `maxSteps` records the last step's tool calls with `executed: false` without running them. Version 2 added the cost fields; tools reading traces should check `schemaVersion`.
+- **Config** (`config.ts`): `schemaVersion` (required), `model` (`provider:model`), `system`, `settings`, `maxSteps`, `repeats`, `concurrency`, `maxConsecutiveErrors`, `mcpServers[]` (`command`, `args`, `env` with `${VAR}` expansion, `cwd`, `allowTools`), `snapshot` (optional; when given, `id` and `version` are both required, and the version is part of the hash, so bump it whenever the data changes), `pricing` (optional prices by model id, USD per million tokens; see Cost controls).
+  - **Hash** = SHA-256 of canonical JSON after defaults, over what can change a single run's behavior. `name`, `repeats`, `concurrency`, `maxConsecutiveErrors`, `settings.maxRetries` and `pricing` are left out (`UNHASHED_CONFIG_KEYS` in `src/config/load.ts`), so traces with the same hash are comparable.
+- **Trace** (`trace.ts`, always written with `schemaVersion: 2`): ids, config hash, resolved provider/model and settings (with `ignoredSettings` the provider dropped) and the `price` used, snapshot and `snapshotStatus`, MCP server versions and reported snapshots, the exact tool list, turns → steps → tool calls (args, `executed`, raw MCP result, latency, error), final answer, usage, cost (`costUsd` per step and per run), stop reason, and any `error` (`stage`, `name`, `message`, and `fatal: true` when retrying can't succeed). A turn that hits `maxSteps` records the last step's tool calls with `executed: false` without running them. Version 2 added the cost fields; tools reading traces should check `schemaVersion`.
 
 ## Cost controls
 
@@ -39,6 +39,15 @@ pnpm eval-run --config run.json --cases cases.jsonl --max-cost 40
 - **`--max-cost <usd>`** is a cap for the whole command. It stops starting new runs once recorded spend reaches it; runs already in flight finish, so the total can go over by up to `concurrency` runs. It refuses to start if the model has no price.
 - **`--estimate-from`** projects by case `shape` × `source`: each group's mean measured cost × its planned runs (likely), and its most expensive measured run × planned runs (ceiling). A group the pilot didn't cover uses runs of the same shape, then all runs, and the output says which. It looks up shapes in the whole case file (so `--case` only narrows what's planned), leaves out traces with no cost and runs of unknown cases, and warns when the traces came from a different config.
 - **Failed model calls aren't counted.** A model call that fails records no step, so it adds no tokens or cost; failed API requests generally aren't billed, but totals and the cap only count calls that completed.
+
+## Failed runs and the circuit breaker
+
+A run whose trace has an `error` (a model call that failed after its retries, an MCP server that failed, the model finishing with reason `error`) is a failed run. One failed run doesn't stop a batch: its trace is written and the next run starts. But a broken setup fails every run, so the runner stops starting new runs:
+
+- after `maxConsecutiveErrors` failed runs in a row (default 3; a successful run resets the count), or
+- at once on a fatal error, one that retrying can't fix: authentication or permission failures, unknown models (HTTP 401, 403, 404) and a missing API key. Its trace's `error` has `fatal: true`. A 400 counts instead of stopping at once, since some depend on the case (a prompt that's too long).
+
+Runs already in flight finish. The summary's `stopped` is `{ by: "errors", error }` with the error that tripped it, and the CLI prints why. Runs that end at `maxSteps`, hit tool errors or give wrong answers are results, not failures, and never count. `maxConsecutiveErrors: 0` turns the breaker off. Decided in eval-kit#6.
 
 ## Layout
 

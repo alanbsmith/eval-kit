@@ -17,6 +17,7 @@ import {
   type Trace,
   type TurnTrace,
 } from "../schemas/trace.js";
+import { initialBreaker, nextBreaker } from "./breaker.js";
 import { SnapshotCheckError, checkSnapshot } from "./snapshot.js";
 import { emptyUsage, stepsOf, sumUsage, toErrorTrace } from "../trace/helpers.js";
 
@@ -56,10 +57,14 @@ export interface RunSummary {
   errors: number;
   /** Total USD across written traces; null if any was unpriced. */
   costUsd: number | null;
-  /** Runs that never started, and why. */
+  /** Runs that never started. */
   notStarted: number;
-  stoppedBy: "max-cost" | "abort" | null;
+  /** Why runs were left unstarted; null when every run started. */
+  stopped: RunStop | null;
 }
+
+/** Why a batch stopped starting runs: the spend cap, an interrupt, or the circuit breaker (with its error). */
+export type RunStop = { by: "max-cost" } | { by: "abort" } | { by: "errors"; error: ErrorTrace };
 
 /**
  * Run every case `repeats` times. Each run gets freshly started MCP servers so
@@ -106,6 +111,8 @@ export async function runEval(opts: RunOptions): Promise<RunSummary> {
   // must not reset the total to "unknown" and switch the cap off.
   let knownSpendUsd = 0;
   const capReached = () => opts.maxCostUsd !== undefined && knownSpendUsd >= opts.maxCostUsd;
+  // Circuit breaker (eval-kit#6): see ./breaker.ts.
+  let breaker = initialBreaker;
   const agent = new BuiltInAgent({
     model,
     system: config.system,
@@ -117,7 +124,7 @@ export async function runEval(opts: RunOptions): Promise<RunSummary> {
   // finish and get written, and the failure is re-thrown once all workers are done.
   let failure: { error: unknown } | undefined;
   const worker = async () => {
-    while (next < jobs.length && !failure && !opts.abortSignal?.aborted && !capReached()) {
+    while (next < jobs.length && !failure && !opts.abortSignal?.aborted && !breaker.trippedBy && !capReached()) {
       const job = jobs[next++]!;
       try {
         const trace = await runOne(job.evalCase, job.repeat);
@@ -127,6 +134,7 @@ export async function runEval(opts: RunOptions): Promise<RunSummary> {
         if (trace.error) errors++;
         costs.push(trace.costUsd);
         knownSpendUsd += trace.costUsd ?? 0;
+        breaker = nextBreaker(breaker, trace.error, config.maxConsecutiveErrors);
         opts.onTrace?.(trace);
       } catch (error) {
         failure ??= { error };
@@ -207,12 +215,22 @@ export async function runEval(opts: RunOptions): Promise<RunSummary> {
   }
   if (failure) throw failure.error;
   const notStarted = jobs.length - next;
-  const stoppedBy = (): RunSummary["stoppedBy"] => {
+  const stopped = (): RunStop | null => {
     if (!notStarted) return null;
-    if (opts.abortSignal?.aborted) return "abort";
-    return capReached() ? "max-cost" : null;
+    if (opts.abortSignal?.aborted) return { by: "abort" };
+    if (breaker.trippedBy) return { by: "errors", error: breaker.trippedBy };
+    return capReached() ? { by: "max-cost" } : null;
   };
-  return { runId, outFile, configFile, traces, errors, costUsd: sumCosts(costs), notStarted, stoppedBy: stoppedBy() };
+  return {
+    runId,
+    outFile,
+    configFile,
+    traces,
+    errors,
+    costUsd: sumCosts(costs),
+    notStarted,
+    stopped: stopped(),
+  };
 }
 
 /** Configured settings the provider reported as unsupported in any step, sorted. */

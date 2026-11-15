@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 import { loadCases, loadConfig, type LoadedConfig } from "./config/load.js";
 import { estimateCost, readMeasuredRuns } from "./runner/estimate.js";
 import { selectPilot } from "./runner/pilot.js";
-import { runEval } from "./runner/run.js";
+import { runEval, type RunStop } from "./runner/run.js";
 import type { EvalCase } from "./schemas/case.js";
 import { SNAPSHOT_RESOURCE_URI } from "./schemas/config.js";
 import type { Trace } from "./schemas/trace.js";
@@ -120,8 +120,8 @@ async function main(): Promise<number> {
   console.error(
     `wrote ${count(summary.traces, "trace")} (${count(summary.errors, "error")}, ${usd(summary.costUsd)}) to ${summary.outFile}`,
   );
-  if (summary.stoppedBy) {
-    const why = summary.stoppedBy === "max-cost" ? `spend reached the ${usd(maxCostUsd ?? null)} cap` : "interrupted";
+  if (summary.stopped) {
+    const why = describeStop(summary.stopped, { maxCostUsd, maxConsecutiveErrors: loaded.config.maxConsecutiveErrors });
     console.error(`stopped early (${why}): ${count(summary.notStarted, "run")} not started`);
   }
   if (values.pilot) {
@@ -131,6 +131,16 @@ async function main(): Promise<number> {
   }
   console.log(summary.outFile);
   return summary.errors ? 1 : 0;
+}
+
+/** Why a batch stopped starting runs, for the summary line. */
+function describeStop(stop: RunStop, limits: { maxCostUsd?: number; maxConsecutiveErrors: number }): string {
+  if (stop.by === "max-cost") return `spend reached the ${usd(limits.maxCostUsd ?? null)} cap`;
+  if (stop.by === "abort") return "interrupted";
+  const { stage, message, fatal } = stop.error;
+  return fatal
+    ? `a ${stage} error that would fail every run: ${message}`
+    : `${count(limits.maxConsecutiveErrors, "failed run")} in a row; last: ${stage} error: ${message}`;
 }
 
 /** Print a cost projection for `cases` × the config's repeats from earlier traces. */
