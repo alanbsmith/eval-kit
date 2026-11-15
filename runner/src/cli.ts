@@ -2,6 +2,7 @@
 import { parseArgs } from "node:util";
 import { loadCases, loadConfig } from "./config/load.js";
 import { runEval } from "./runner/run.js";
+import { SNAPSHOT_RESOURCE_URI } from "./schemas/config.js";
 import type { Trace } from "./schemas/trace.js";
 import { errorMessage } from "./trace/helpers.js";
 
@@ -65,6 +66,14 @@ async function main(): Promise<number> {
     cases,
     outDir: values.out,
     abortSignal: abort.signal,
+    onStart: ({ snapshotStatus }) => {
+      const { snapshot } = loaded.config;
+      if (snapshotStatus === "unverified" && snapshot) {
+        console.error(
+          `  warning: snapshot ${snapshot.id}@${snapshot.version} is unverified: no MCP server reports ${SNAPSHOT_RESOURCE_URI}`,
+        );
+      }
+    },
     onTrace: values.quiet
       ? printNewWarnings
       : (t) => {

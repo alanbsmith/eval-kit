@@ -46,6 +46,18 @@ describe("McpHost.call", () => {
     }
   });
 
+  it("reads the snapshot the server reports, separately from its own version", () => {
+    expect(host.servers[0]).toMatchObject({
+      serverName: "stub-graph",
+      serverVersion: "0.1.0",
+      snapshot: { id: "stub-design-system", version: "2026-11-14" },
+    });
+  });
+
+  it("doesn't expose the snapshot resource as a tool", () => {
+    expect(host.tools.map((t) => t.name)).not.toContain("snapshot");
+  });
+
   it("derives the model tool list from the recorded tool info", () => {
     expect(host.tools.map((t) => t.name)).toEqual(host.toolInfo.map((t) => t.name));
     expect(host.tools[0]).toMatchObject({ name: "search_nodes", inputSchema: { type: "object" } });

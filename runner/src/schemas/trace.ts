@@ -112,11 +112,18 @@ export const ToolInfoSchema = z.strictObject({
 });
 export type ToolInfo = z.infer<typeof ToolInfoSchema>;
 
+export const SnapshotStatusSchema = z.enum(["verified", "unverified", "none", "mismatch", "invalid"]);
+export type SnapshotStatus = z.infer<typeof SnapshotStatusSchema>;
+
 export const McpServerInfoSchema = z.strictObject({
   name: z.string(),
   /** What the server reported in `initialize`. */
   serverName: z.string().nullable(),
   serverVersion: z.string().nullable(),
+  /** Snapshot the server reported through the `eval-kit://snapshot` resource; null if it doesn't report one. */
+  snapshot: SnapshotSchema.nullable(),
+  /** Why the server's snapshot report couldn't be read (unreadable or malformed); null otherwise. */
+  snapshotError: z.string().nullable(),
 });
 export type McpServerInfo = z.infer<typeof McpServerInfoSchema>;
 
@@ -150,6 +157,18 @@ export const TraceSchema = z.strictObject({
     system: z.string(),
   }),
   snapshot: SnapshotSchema.nullable(),
+  /**
+   * Whether the MCP servers confirmed the config's snapshot:
+   * - `verified`: every server that reports a snapshot matches the config
+   * - `unverified`: the config names a snapshot, but no server reports one
+   * - `none`: no snapshot configured or reported
+   * - `mismatch`: a server reports a different snapshot, or one the config lacks
+   * - `invalid`: a server offers a snapshot report that can't be read
+   * `mismatch` and `invalid` stop the batch before any model call. They only
+   * appear in a trace when a server's report changes mid-batch; that run then
+   * has an `mcp` error and no model calls.
+   */
+  snapshotStatus: SnapshotStatusSchema,
   mcpServers: z.array(McpServerInfoSchema),
   /** Exact tool list the model saw, after allow-lists. */
   tools: z.array(ToolInfoSchema),

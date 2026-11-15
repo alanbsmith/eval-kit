@@ -8,7 +8,15 @@ import { resolveModel } from "../model/ai-sdk.js";
 import type { Message, Model } from "../model/types.js";
 import type { EvalCase } from "../schemas/case.js";
 import type { ModelSettings } from "../schemas/config.js";
-import { TRACE_SCHEMA_VERSION, TraceSchema, type Trace, type TurnTrace } from "../schemas/trace.js";
+import {
+  TRACE_SCHEMA_VERSION,
+  TraceSchema,
+  type ErrorTrace,
+  type SnapshotStatus,
+  type Trace,
+  type TurnTrace,
+} from "../schemas/trace.js";
+import { SnapshotCheckError, checkSnapshot } from "./snapshot.js";
 import { emptyUsage, sumUsage, toErrorTrace } from "../trace/helpers.js";
 
 export interface RunOptions {
@@ -19,9 +27,18 @@ export interface RunOptions {
   /** Override the configured model (tests). Skips the API key check. */
   model?: Model;
   mcp?: Partial<Omit<McpHostOptions, "baseDir">>;
+  /** Called once startup checks pass, before any run starts. */
+  onStart?: (start: RunStart) => void;
   onTrace?: (trace: Trace) => void;
   /** Stops new runs from starting. In-flight runs finish and are written. */
   abortSignal?: AbortSignal;
+}
+
+export interface RunStart {
+  runId: string;
+  outFile: string;
+  /** Result of the startup snapshot check; `unverified` deserves a warning. */
+  snapshotStatus: SnapshotStatus;
 }
 
 export interface RunSummary {
@@ -43,9 +60,15 @@ export async function runEval(opts: RunOptions): Promise<RunSummary> {
 
   const model = opts.model ?? resolveModel(config.model);
 
-  // Fail before spending tokens: servers start, allow-lists match, no tool name clashes.
+  // Fail before spending tokens: servers start, allow-lists match, no tool name
+  // clashes, and any snapshot a server reports matches the config.
+  let startSnapshotStatus: SnapshotStatus;
   const probe = await McpHost.start(config.mcpServers, hostOpts);
-  await probe.close();
+  try {
+    startSnapshotStatus = checkSnapshot(config.snapshot, probe.servers);
+  } finally {
+    await probe.close();
+  }
 
   const runId = randomUUID();
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
@@ -92,8 +115,13 @@ export async function runEval(opts: RunOptions): Promise<RunSummary> {
     const turns: TurnTrace[] = [];
     let host: McpHost | undefined;
     let error: Trace["error"] = null;
+    let stage: ErrorTrace["stage"] = "mcp";
+    let snapshotStatus: SnapshotStatus = config.snapshot ? "unverified" : "none";
     try {
       host = await McpHost.start(config.mcpServers, hostOpts);
+      // Each run gets fresh servers, so check again: the data could change mid-batch.
+      snapshotStatus = checkSnapshot(config.snapshot, host.servers);
+      stage = "runner";
       const history: Message[] = [];
       for (const [index, turn] of evalCase.turns.entries()) {
         const t = await agent.runTurn({ index, turn, history, tools: host });
@@ -101,7 +129,8 @@ export async function runEval(opts: RunOptions): Promise<RunSummary> {
         if (t.error) break;
       }
     } catch (err) {
-      error = toErrorTrace(host ? "runner" : "mcp", err);
+      if (err instanceof SnapshotCheckError) snapshotStatus = err.status;
+      error = toErrorTrace(stage, err);
     } finally {
       await host?.close();
     }
@@ -128,6 +157,7 @@ export async function runEval(opts: RunOptions): Promise<RunSummary> {
         system: config.system,
       },
       snapshot: config.snapshot ?? null,
+      snapshotStatus,
       mcpServers: host?.servers ?? [],
       tools: host?.toolInfo ?? [],
       turns,
@@ -139,6 +169,7 @@ export async function runEval(opts: RunOptions): Promise<RunSummary> {
   };
 
   try {
+    opts.onStart?.({ runId, outFile, snapshotStatus: startSnapshotStatus });
     await Promise.all(Array.from({ length: Math.min(config.concurrency, jobs.length) }, worker));
   } finally {
     await out.close();
