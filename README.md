@@ -88,7 +88,7 @@ pnpm install   # also installs the git hooks
   - `no-await-in-loop`: the code runs things in sequence deliberately (tool calls in the model's order, server start-up, run workers).
   - `typescript/no-unsafe-type-assertion`: it flags the intentional casts at SDK and JSON boundaries.
 - **knip** (`knip.json`) finds dead code and unused dependencies.
-- **CI** (`.github/workflows/ci.yml`) runs `pnpm check` on pushes to `main` and on pull requests, and checks every commit message in a pull request. Tests use mock models, so CI needs no API key.
+- **CI** (`.github/workflows/ci.yml`) runs the same checks as `pnpm check` on pushes to `main` and on pull requests, as separate steps (Format, Lint, Typecheck, Test, Build, Unused code) so a PR shows which one failed, and every failure at once. It also checks every commit message in a pull request. Tests use mock models, so CI needs no API key.
 - **GitHub Actions security:**
   - Every external action is pinned to a full commit SHA with its release in a comment, like `actions/checkout@3d3c42e… # v7.0.1`, because version tags can be moved to other code. Look up a release's SHA with `gh api repos/OWNER/REPO/git/ref/tags/TAG` (dereference it if it's an annotated tag).
   - Dependabot (`.github/dependabot.yml`) opens a weekly grouped PR that updates the SHAs and comments, waiting 7 days after each release.
