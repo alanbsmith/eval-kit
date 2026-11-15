@@ -10,7 +10,8 @@ updates:
       actions:
         patterns: ["*"]
     commit-message:
-      # Matches commitlint: `ci: Bump the actions group …`
+      # Dependabot adds ": " after the prefix, so messages read `ci: bump the actions group …`.
+      # commitlint.config.js skips that exact shape, whichever case Dependabot uses for "bump".
       prefix: ci
     # Wait a week after a release before proposing it, so a compromised release has time to be caught.
     cooldown:
