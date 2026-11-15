@@ -21,6 +21,9 @@ const USAGE = `Usage: eval-run --config <run.json> --cases <cases.jsonl> [option
                    run's traces (.jsonl), usually a pilot
   --quiet          No per-trace progress lines`;
 
+/** "1 run", "3 runs". */
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
 const usd = (n: number | null) => (n === null ? "$?" : `$${n.toFixed(n < 1 ? 4 : 2)}`);
 
 async function main(): Promise<number> {
@@ -85,7 +88,7 @@ async function main(): Promise<number> {
   };
 
   console.error(
-    `config ${loaded.hash.slice(0, 12)} · ${loaded.config.model} · ${cases.length} cases × ${loaded.config.repeats} repeats` +
+    `config ${loaded.hash.slice(0, 12)} · ${loaded.config.model} · ${count(cases.length, "case")} × ${count(loaded.config.repeats, "repeat")}` +
       (values.pilot ? " (pilot)" : "") +
       (maxCostUsd !== undefined ? ` · cap ${usd(maxCostUsd)}` : ""),
   );
@@ -115,11 +118,11 @@ async function main(): Promise<number> {
         },
   });
   console.error(
-    `wrote ${summary.traces} traces (${summary.errors} errors, ${usd(summary.costUsd)}) to ${summary.outFile}`,
+    `wrote ${count(summary.traces, "trace")} (${count(summary.errors, "error")}, ${usd(summary.costUsd)}) to ${summary.outFile}`,
   );
   if (summary.stoppedBy) {
     const why = summary.stoppedBy === "max-cost" ? `spend reached the ${usd(maxCostUsd ?? null)} cap` : "interrupted";
-    console.error(`stopped early (${why}): ${summary.notStarted} runs not started`);
+    console.error(`stopped early (${why}): ${count(summary.notStarted, "run")} not started`);
   }
   if (values.pilot) {
     console.error(
@@ -143,13 +146,14 @@ async function printEstimate(
   const est = estimateCost(measured.runs, { cases, repeats, knownCases: allCases });
 
   console.error(
-    `estimate for ${cases.length} cases × ${repeats} repeats, from ${measured.runs.length} runs in ${tracesFile}`,
+    `estimate for ${count(cases.length, "case")} × ${count(repeats, "repeat")}, from ${count(measured.runs.length, "run")} in ${tracesFile}`,
   );
   if ([...measured.configHashes].some((h) => h !== loaded.hash)) {
     console.error("  warning: those traces came from a different config (hash differs), so costs may not carry over");
   }
-  if (measured.unpricedRuns) console.error(`  left out ${measured.unpricedRuns} traces with no cost`);
-  if (est.unknownCaseRuns) console.error(`  left out ${est.unknownCaseRuns} runs of cases not in the case file`);
+  if (measured.unpricedRuns) console.error(`  left out ${count(measured.unpricedRuns, "trace")} with no cost`);
+  if (est.unknownCaseRuns)
+    console.error(`  left out ${count(est.unknownCaseRuns, "run")} of cases not in the case file`);
   const basisNote = {
     measured: "measured",
     "same-shape": "same shape, other sources",
@@ -158,8 +162,8 @@ async function printEstimate(
   for (const g of est.groups) {
     const label = `${g.shape ?? "(no shape)"} / ${g.source ?? "(no source)"}`;
     console.error(
-      `  ${label.padEnd(32)} ${String(g.plannedRuns).padStart(5)} runs × ${usd(g.meanUsd)} mean` +
-        `  (max ${usd(g.maxUsd)}; ${g.measuredRuns} runs, ${basisNote[g.basis]})`,
+      `  ${label.padEnd(32)} ${count(g.plannedRuns, "run").padStart(10)} × ${usd(g.meanUsd)} mean` +
+        `  (max ${usd(g.maxUsd)}; ${count(g.measuredRuns, "run")}, ${basisNote[g.basis]})`,
     );
   }
   console.error(
