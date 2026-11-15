@@ -65,8 +65,16 @@ describe("runEval against the stub graph MCP server", () => {
       stopReason: "end_turn",
       finalAnswer: "trashIcon and plusIcon.",
       snapshot: { id: "stub-design-system", version: "2026-11-14" },
+      snapshotStatus: "verified",
       model: { requested: "anthropic:claude-sonnet-5-5", provider: "mock", modelId: "mock-model" },
-      mcpServers: [{ name: "graph", serverName: "stub-graph", serverVersion: "snapshot-2026-11-14" }],
+      mcpServers: [
+        {
+          name: "graph",
+          serverName: "stub-graph",
+          serverVersion: "0.1.0",
+          snapshot: { id: "stub-design-system", version: "2026-11-14" },
+        },
+      ],
     });
     // allow-list kept the write tool out
     expect(t.tools.map((x) => x.name)).toEqual(["search_nodes", "get_node", "get_related"]);
@@ -177,6 +185,29 @@ describe("runEval against the stub graph MCP server", () => {
     expect(summary).toMatchObject({ traces: 1, errors: 0 });
     const [t] = await readTraces(summary.outFile);
     expect(t).toMatchObject({ stopReason: "end_turn", finalAnswer: "a" });
+  });
+
+  it("fails before any model call when the server reports a different snapshot", async () => {
+    const loaded = await loadConfig(path.join(example, "run.json"));
+    loaded.config.snapshot = { id: "stub-design-system", version: "1999-01-01" };
+    const { model, mock } = mockModel([]);
+    const cases = await loadCases(path.join(example, "cases.jsonl"));
+    await expect(runEval({ loaded, cases, outDir, model, mcp: { stderr: "ignore" } })).rejects.toThrow(
+      'mcp server "graph" reports snapshot stub-design-system@2026-11-14, but the config says stub-design-system@1999-01-01',
+    );
+    expect(mock.doGenerateCalls).toHaveLength(0);
+  });
+
+  it("runs but marks the snapshot unverified when no server reports one", async () => {
+    const loaded = await loadConfig(path.join(example, "run.json"));
+    loaded.config.repeats = 1;
+    loaded.config.mcpServers[0]!.env.SNAPSHOT_RESOURCE = "off";
+    const { model } = mockModel([textResult("done")]);
+    const [c] = await loadCases(path.join(example, "cases.jsonl"));
+    const summary = await runEval({ loaded, cases: [c!], outDir, model, mcp: { stderr: "ignore" } });
+    const [t] = await readTraces(summary.outFile);
+    expect(t).toMatchObject({ snapshotStatus: "unverified", stopReason: "end_turn", error: null });
+    expect(t!.mcpServers[0]!.snapshot).toBeNull();
   });
 
   it("fails before any model call when an allow-listed tool doesn't exist", async () => {

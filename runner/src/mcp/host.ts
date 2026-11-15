@@ -2,7 +2,8 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport, getDefaultEnvironment } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { McpServerConfig } from "../schemas/config.js";
+import { z } from "zod";
+import { SNAPSHOT_RESOURCE_URI, SnapshotSchema, type McpServerConfig } from "../schemas/config.js";
 import type { McpServerInfo, ToolInfo } from "../schemas/trace.js";
 import type { ToolCallRecord, ToolExecutor } from "../agent/tools.js";
 import type { ToolSpec } from "../model/types.js";
@@ -71,10 +72,17 @@ export class McpHost implements ToolExecutor {
     const conn: Connected = {
       config: cfg,
       client,
-      info: { name: cfg.name, serverName: version?.name ?? null, serverVersion: version?.version ?? null },
+      info: {
+        name: cfg.name,
+        serverName: version?.name ?? null,
+        serverVersion: version?.version ?? null,
+        snapshot: null,
+        snapshotError: null,
+      },
     };
     this.connected.push(conn);
     this.servers.push(conn.info);
+    Object.assign(conn.info, await readReportedSnapshot(client));
 
     const listed = await listAllTools(client);
     const allow = cfg.allowTools ? new Set(cfg.allowTools) : null;
@@ -135,6 +143,49 @@ export class McpHost implements ToolExecutor {
 
   async close(): Promise<void> {
     await Promise.allSettled(this.connected.map((c) => c.client.close()));
+  }
+}
+
+/**
+ * The snapshot a server reports through `SNAPSHOT_RESOURCE_URI`. A server that
+ * doesn't list that resource doesn't report one. A server that lists it but
+ * can't serve a valid report gets `snapshotError`, which `checkSnapshot` turns
+ * into a failure; recording it here (instead of throwing) keeps the server's
+ * details in the trace.
+ */
+async function readReportedSnapshot(client: Client): Promise<Pick<McpServerInfo, "snapshot" | "snapshotError">> {
+  const none = { snapshot: null, snapshotError: null };
+  if (!client.getServerCapabilities()?.resources) return none;
+  const uris: string[] = [];
+  try {
+    let cursor: string | undefined;
+    do {
+      const page = await client.listResources(cursor ? { cursor } : undefined);
+      uris.push(...page.resources.map((r) => r.uri));
+      cursor = page.nextCursor;
+    } while (cursor);
+  } catch {
+    // Declares resources but can't list them: it doesn't report a snapshot, which
+    // is a warning (unverified), not a failure, so third-party servers stay usable.
+    return none;
+  }
+  if (!uris.includes(SNAPSHOT_RESOURCE_URI)) return none;
+
+  try {
+    const { contents } = await client.readResource({ uri: SNAPSHOT_RESOURCE_URI });
+    const text = contents.find((c) => "text" in c)?.text;
+    if (typeof text !== "string") throw new Error("has no text content");
+    let raw: unknown;
+    try {
+      raw = JSON.parse(text);
+    } catch (err) {
+      throw new Error(`is not JSON: ${errorMessage(err)}`, { cause: err });
+    }
+    const parsed = SnapshotSchema.safeParse(raw);
+    if (!parsed.success) throw new Error(`must be {"id", "version"}: ${z.prettifyError(parsed.error)}`);
+    return { snapshot: parsed.data, snapshotError: null };
+  } catch (err) {
+    return { snapshot: null, snapshotError: `resource ${SNAPSHOT_RESOURCE_URI}: ${errorMessage(err)}` };
   }
 }
 

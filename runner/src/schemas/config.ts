@@ -39,12 +39,20 @@ export const SnapshotSchema = z.looseObject({
   id: z.string().min(1),
   /**
    * Version of that data. Required because it is part of the config hash:
-   * bumping it when the data changes gives the new runs a new hash.
-   * Not checked against the server yet.
+   * bumping it when the data changes gives the new runs a new hash. Checked
+   * against any MCP server that reports its snapshot (`SNAPSHOT_RESOURCE_URI`).
    */
   version: z.string().min(1),
 });
 export type Snapshot = z.infer<typeof SnapshotSchema>;
+
+/**
+ * MCP resource a server exposes to report which snapshot it loaded, as JSON
+ * `{ "id": string, "version": string }`. The runner reads it at startup and
+ * compares it with the config's `snapshot`. It's a resource, not a tool, so the
+ * model never sees it.
+ */
+export const SNAPSHOT_RESOURCE_URI = "eval-kit://snapshot";
 
 export const RunConfigSchema = z.strictObject({
   schemaVersion: z.literal(CONFIG_SCHEMA_VERSION),

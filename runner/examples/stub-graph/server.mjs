@@ -1,16 +1,24 @@
 #!/usr/bin/env node
 // Stand-in for the graph MCP server: read-only tools over a JSON snapshot.
 // SNAPSHOT_PATH points at the snapshot file (default: ./snapshot.json).
+// The server reports which snapshot it loaded through the `eval-kit://snapshot` resource,
+// which the runner checks against the config.
+//
+// Test hooks:
+// - SNAPSHOT_RESOURCE=off: don't offer the resource
+// - SNAPSHOT_RESOURCE=list-error: declare resources but fail resources/list
+// - SNAPSHOT_REPORT_FILE=<path>: serve the report text from this file, read on each request
 import { readFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { ListResourcesRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
 const snapshotPath = process.env.SNAPSHOT_PATH ?? new URL("./snapshot.json", import.meta.url).pathname;
 const snapshot = Object.freeze(JSON.parse(readFileSync(snapshotPath, "utf8")));
 const byId = new Map(snapshot.nodes.map((n) => [n.id, n]));
 
-const server = new McpServer({ name: "stub-graph", version: `snapshot-${snapshot.version}` });
+const server = new McpServer({ name: "stub-graph", version: "0.1.0" });
 const json = (value) => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
 const fail = (message) => ({ isError: true, content: [{ type: "text", text: message }] });
 
@@ -64,5 +72,29 @@ server.registerTool(
   { description: "Delete a node. (Not allowed in evals.)", inputSchema: { id: z.string() } },
   async () => fail("snapshot is read-only"),
 );
+
+if (process.env.SNAPSHOT_RESOURCE !== "off") {
+  server.registerResource(
+    "snapshot",
+    "eval-kit://snapshot",
+    { title: "Snapshot", description: "The data snapshot this server reads.", mimeType: "application/json" },
+    async (uri) => ({
+      contents: [
+        {
+          uri: uri.href,
+          mimeType: "application/json",
+          text: process.env.SNAPSHOT_REPORT_FILE
+            ? readFileSync(process.env.SNAPSHOT_REPORT_FILE, "utf8")
+            : JSON.stringify({ id: snapshot.id, version: snapshot.version }),
+        },
+      ],
+    }),
+  );
+  if (process.env.SNAPSHOT_RESOURCE === "list-error") {
+    server.server.setRequestHandler(ListResourcesRequestSchema, () => {
+      throw new Error("resources/list is not implemented");
+    });
+  }
+}
 
 await server.connect(new StdioServerTransport());
