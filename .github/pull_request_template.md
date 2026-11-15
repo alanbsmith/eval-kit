@@ -1,6 +1,6 @@
 ## Issue
 
-<!-- Link the PR to the issue -->
+<!-- Link the PR to the issue: Fixes or Resolves closes it on merge, Refs keeps it open -->
 
 Fixes #ISSUE_NUMBER
 
@@ -11,7 +11,7 @@ Fixes #ISSUE_NUMBER
 ## For the reviewer
 
 - [ ] PR title is short and descriptive
-- [ ] PR summary describes the change (Fixes/Resolves linked correctly)
+- [ ] PR summary describes the change (issue linked with Fixes, Resolves or Refs)
 
 ### Where to start
 
