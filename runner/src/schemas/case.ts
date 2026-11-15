@@ -17,10 +17,7 @@ export type UserTurn = z.infer<typeof UserTurnSchema>;
 export const EvalCaseSchema = z.looseObject({
   schemaVersion: z.literal(CASE_SCHEMA_VERSION).default(CASE_SCHEMA_VERSION),
   id: z.string().min(1),
-  turns: z
-    .array(UserTurnSchema)
-    .min(1)
-    .max(1, "multi-turn cases are not supported yet; use exactly one turn"),
+  turns: z.array(UserTurnSchema).min(1).max(1, "multi-turn cases are not supported yet; use exactly one turn"),
   /** Reference answer or facts for graders. The runner never reads it. */
   expected: z.unknown().optional(),
 });

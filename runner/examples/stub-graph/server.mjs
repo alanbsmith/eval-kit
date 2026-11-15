@@ -18,7 +18,10 @@ server.registerTool(
   "search_nodes",
   {
     description: "Search graph nodes by name or description. Returns id, label and name for each match.",
-    inputSchema: { query: z.string().describe("Case-insensitive text to find"), limit: z.number().int().positive().max(50).optional() },
+    inputSchema: {
+      query: z.string().describe("Case-insensitive text to find"),
+      limit: z.number().int().positive().max(50).optional(),
+    },
   },
   async ({ query, limit = 10 }) => {
     const q = query.toLowerCase();

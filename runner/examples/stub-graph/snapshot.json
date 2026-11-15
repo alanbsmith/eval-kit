@@ -2,9 +2,24 @@
   "id": "stub-design-system",
   "version": "2026-11-14",
   "nodes": [
-    { "id": "c:button", "label": "Component", "name": "Button", "description": "Triggers an action. Variants: primary, secondary, tertiary." },
-    { "id": "c:icon-button", "label": "Component", "name": "IconButton", "description": "Button that shows only an icon. Requires an aria-label." },
-    { "id": "c:tooltip", "label": "Component", "name": "Tooltip", "description": "Short text shown on hover or focus." },
+    {
+      "id": "c:button",
+      "label": "Component",
+      "name": "Button",
+      "description": "Triggers an action. Variants: primary, secondary, tertiary."
+    },
+    {
+      "id": "c:icon-button",
+      "label": "Component",
+      "name": "IconButton",
+      "description": "Button that shows only an icon. Requires an aria-label."
+    },
+    {
+      "id": "c:tooltip",
+      "label": "Component",
+      "name": "Tooltip",
+      "description": "Short text shown on hover or focus."
+    },
     { "id": "i:trash", "label": "Icon", "name": "trashIcon", "description": "Delete or remove." },
     { "id": "i:plus", "label": "Icon", "name": "plusIcon", "description": "Add or create." },
     { "id": "t:space-s", "label": "Token", "name": "space.s", "description": "Small spacing, 8px." }

@@ -3,9 +3,7 @@ import { z } from "zod";
 export const CONFIG_SCHEMA_VERSION = 1 as const;
 
 /** `provider:model`, e.g. `anthropic:claude-sonnet-5-5`. */
-export const ModelSpecSchema = z
-  .string()
-  .regex(/^[a-z0-9-]+:[^\s:][^\s]*$/, 'model must look like "provider:model"');
+export const ModelSpecSchema = z.string().regex(/^[a-z0-9-]+:[^\s:][^\s]*$/, 'model must look like "provider:model"');
 
 export const ModelSettingsSchema = z.strictObject({
   temperature: z.number().min(0).optional(),

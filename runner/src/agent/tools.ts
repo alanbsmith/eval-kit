@@ -14,7 +14,7 @@ export interface ToolCallRecord {
   /** Server that handled the call; null if the tool was unknown. */
   server: string | null;
   /** Raw result from the tool backend, unmodified. Null if the call never returned one. */
-  result: unknown | null;
+  result: unknown;
   isError: boolean;
   /** Set when the call failed without a result (timeout, protocol error, bad args). */
   error: string | null;

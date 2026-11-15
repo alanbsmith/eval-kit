@@ -40,7 +40,7 @@ function isProviderName(name: string): name is ProviderName {
   return Object.hasOwn(PROVIDERS, name);
 }
 
-export function parseModelSpec(spec: string): { provider: string; modelId: string } {
+function parseModelSpec(spec: string): { provider: string; modelId: string } {
   const i = spec.indexOf(":");
   if (i <= 0 || i === spec.length - 1) throw new Error(`model "${spec}" must look like "provider:model"`);
   return { provider: spec.slice(0, i), modelId: spec.slice(i + 1) };

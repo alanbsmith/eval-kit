@@ -8,6 +8,24 @@ import { TraceSchema, type Trace } from "../src/schemas/trace.js";
 import { mockModel, textResult, toolResult } from "./helpers.js";
 
 const example = path.resolve(import.meta.dirname, "../examples/stub-graph");
+/** Model script for one icon-button run: search, three tool calls (one blocked), answer. */
+const iconButtonScript = () => [
+  toolResult([{ id: "s", name: "search_nodes", args: { query: "IconButton" } }]),
+  toolResult([
+    { id: "g", name: "get_related", args: { id: "c:icon-button", relation: "USES" } },
+    { id: "m", name: "get_node", args: { id: "c:missing" } },
+    { id: "d", name: "delete_node", args: { id: "c:button" } },
+  ]),
+  textResult("trashIcon and plusIcon."),
+];
+
+/** Text of the first content block of a raw MCP result. */
+function firstText(result: unknown): string {
+  const text = (result as { content?: Array<{ text?: unknown }> } | null)?.content?.[0]?.text;
+  if (typeof text !== "string") throw new Error("result has no text content");
+  return text;
+}
+
 let outDir: string;
 
 beforeEach(async () => {
@@ -19,7 +37,10 @@ afterEach(async () => {
 
 async function readTraces(file: string): Promise<Trace[]> {
   const text = await readFile(file, "utf8");
-  return text.trim().split("\n").map((l) => TraceSchema.parse(JSON.parse(l)));
+  return text
+    .trim()
+    .split("\n")
+    .map((l) => TraceSchema.parse(JSON.parse(l)));
 }
 
 describe("runEval against the stub graph MCP server", () => {
@@ -27,18 +48,9 @@ describe("runEval against the stub graph MCP server", () => {
     const loaded = await loadConfig(path.join(example, "run.json"));
     const [c] = await loadCases(path.join(example, "cases.jsonl"));
     loaded.config.repeats = 2;
-    const script = () => [
-      toolResult([{ id: "s", name: "search_nodes", args: { query: "IconButton" } }]),
-      toolResult([
-        { id: "g", name: "get_related", args: { id: "c:icon-button", relation: "USES" } },
-        { id: "m", name: "get_node", args: { id: "c:missing" } },
-        { id: "d", name: "delete_node", args: { id: "c:button" } },
-      ]),
-      textResult("trashIcon and plusIcon."),
-    ];
     // concurrency 1 so the shared script queue is consumed in order
     loaded.config.concurrency = 1;
-    const { model } = mockModel([...script(), ...script()]);
+    const { model } = mockModel([...iconButtonScript(), ...iconButtonScript()]);
 
     const summary = await runEval({ loaded, cases: [c!], outDir, model, mcp: { stderr: "ignore" } });
     expect(summary).toMatchObject({ traces: 2, errors: 0 });
@@ -62,7 +74,7 @@ describe("runEval against the stub graph MCP server", () => {
 
     const [search] = t.turns[0]!.steps[0]!.toolCalls;
     expect(search!.result).toMatchObject({ content: [{ type: "text" }] });
-    expect(JSON.parse((search!.result as any).content[0].text)).toContainEqual({
+    expect(JSON.parse(firstText(search!.result))).toContainEqual({
       id: "c:icon-button",
       label: "Component",
       name: "IconButton",
@@ -70,9 +82,14 @@ describe("runEval against the stub graph MCP server", () => {
     expect(search!.latencyMs).toBeGreaterThan(0);
 
     const [related, missing, del] = t.turns[0]!.steps[1]!.toolCalls;
-    expect(JSON.parse((related!.result as any).content[0].text)).toHaveLength(2);
+    expect(JSON.parse(firstText(related!.result))).toHaveLength(2);
     expect(missing).toMatchObject({ isError: true, error: null, server: "graph" });
-    expect(del).toMatchObject({ isError: true, server: null, result: null, error: 'tool "delete_node" is not available' });
+    expect(del).toMatchObject({
+      isError: true,
+      server: null,
+      result: null,
+      error: 'tool "delete_node" is not available',
+    });
     expect(traces[0]!.traceId).not.toBe(traces[1]!.traceId);
     expect(traces[0]!.runId).toBe(traces[1]!.runId);
 
@@ -131,8 +148,8 @@ describe("runEval against the stub graph MCP server", () => {
     });
     await expect(run).rejects.toThrow("callback failed");
     // both in-flight runs completed; the third never started
-    expect(seen.sort()).toEqual([0, 1]);
-    const [file] = (await readdir(outDir)).filter((f) => f.endsWith(".jsonl"));
+    expect(seen.toSorted((a, b) => a - b)).toEqual([0, 1]);
+    const file = (await readdir(outDir)).find((f) => f.endsWith(".jsonl"));
     expect(await readTraces(path.join(outDir, file!))).toHaveLength(2);
   });
 
@@ -149,7 +166,14 @@ describe("runEval against the stub graph MCP server", () => {
       return generate(req);
     };
     const [c] = await loadCases(path.join(example, "cases.jsonl"));
-    const summary = await runEval({ loaded, cases: [c!], outDir, model, abortSignal: abort.signal, mcp: { stderr: "ignore" } });
+    const summary = await runEval({
+      loaded,
+      cases: [c!],
+      outDir,
+      model,
+      abortSignal: abort.signal,
+      mcp: { stderr: "ignore" },
+    });
     expect(summary).toMatchObject({ traces: 1, errors: 0 });
     const [t] = await readTraces(summary.outFile);
     expect(t).toMatchObject({ stopReason: "end_turn", finalAnswer: "a" });
@@ -168,12 +192,22 @@ describe("runEval against the stub graph MCP server", () => {
 
   it("fails fast when a server can't start", async () => {
     const loaded = parseConfig(
-      { schemaVersion: 1, model: "anthropic:x", mcpServers: [{ name: "bad", command: "definitely-not-a-command-xyz" }] },
+      {
+        schemaVersion: 1,
+        model: "anthropic:x",
+        mcpServers: [{ name: "bad", command: "definitely-not-a-command-xyz" }],
+      },
       example,
     );
     const { model } = mockModel([]);
     await expect(
-      runEval({ loaded, cases: [{ schemaVersion: 1, id: "a", turns: [{ role: "user", content: "q" }] }], outDir, model, mcp: { stderr: "ignore" } }),
+      runEval({
+        loaded,
+        cases: [{ schemaVersion: 1, id: "a", turns: [{ role: "user", content: "q" }] }],
+        outDir,
+        model,
+        mcp: { stderr: "ignore" },
+      }),
     ).rejects.toThrow(/mcp server "bad" failed to start/);
   });
 

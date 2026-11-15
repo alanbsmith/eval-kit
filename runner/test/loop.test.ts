@@ -4,7 +4,7 @@ import type { ToolCallRecord, ToolExecutor } from "../src/agent/tools.js";
 import type { Message } from "../src/model/types.js";
 import { mockModel, textResult, toolResult } from "./helpers.js";
 
-function fakeTools(handlers: Record<string, (args: any) => Partial<ToolCallRecord>>): ToolExecutor {
+function fakeTools(handlers: Record<string, (args: Record<string, unknown>) => Partial<ToolCallRecord>>): ToolExecutor {
   return {
     tools: Object.keys(handlers).map((name) => ({
       name,
@@ -14,12 +14,21 @@ function fakeTools(handlers: Record<string, (args: any) => Partial<ToolCallRecor
     async call(name, args) {
       const h = handlers[name];
       if (!h) return { server: null, result: null, isError: true, error: "unknown", latencyMs: 0, output: "unknown" };
-      return { server: "fake", result: { content: [] }, isError: false, error: null, latencyMs: 1, output: "ok", ...h(args) };
+      return {
+        server: "fake",
+        result: { content: [] },
+        isError: false,
+        error: null,
+        latencyMs: 1,
+        output: "ok",
+        ...h(args as Record<string, unknown>),
+      };
     },
   };
 }
 
 const settings = { maxRetries: 0 };
+const searchStep = (id: string) => toolResult([{ id, name: "search", args: { id } }]);
 const turn = { role: "user" as const, content: "Which icons does IconButton use?" };
 
 describe("BuiltInAgent", () => {
@@ -34,7 +43,7 @@ describe("BuiltInAgent", () => {
     ]);
     const tools = fakeTools({
       search: () => ({ output: '[{"id":"c:icon-button"}]', result: { content: [{ type: "text", text: "hit" }] } }),
-      related: (a) => ({ output: `rel ${a.id}` }),
+      related: (a) => ({ output: `rel ${String(a.id)}` }),
     });
     const agent = new BuiltInAgent({ model, system: "sys", settings, maxSteps: 5 });
     const history: Message[] = [];
@@ -43,7 +52,11 @@ describe("BuiltInAgent", () => {
     expect(t.stopReason).toBe("end_turn");
     expect(t.output).toBe("trashIcon and plusIcon.");
     expect(t.steps.map((s) => s.toolCalls.map((c) => c.id))).toEqual([["t1"], ["t2", "t3"], []]);
-    expect(t.steps[0]).toMatchObject({ text: "Looking it up.", finishReason: "tool-calls", rawFinishReason: "tool_use" });
+    expect(t.steps[0]).toMatchObject({
+      text: "Looking it up.",
+      finishReason: "tool-calls",
+      rawFinishReason: "tool_use",
+    });
     expect(t.steps[0]!.toolCalls[0]).toMatchObject({
       name: "search",
       server: "fake",
@@ -62,8 +75,7 @@ describe("BuiltInAgent", () => {
   });
 
   it("stops at maxSteps with no answer and doesn't run last-step tools", async () => {
-    const call = (id: string) => toolResult([{ id, name: "search", args: { id } }]);
-    const { model } = mockModel([call("a"), call("b")]);
+    const { model } = mockModel([searchStep("a"), searchStep("b")]);
     const ran: unknown[] = [];
     const agent = new BuiltInAgent({ model, system: "", settings, maxSteps: 2 });
     const history: Message[] = [];
@@ -88,9 +100,7 @@ describe("BuiltInAgent", () => {
   });
 
   it("records an error when the model finishes with reason error", async () => {
-    const { model } = mockModel([
-      { ...textResult(""), finishReason: { unified: "error", raw: "overloaded" } } as ReturnType<typeof textResult>,
-    ]);
+    const { model } = mockModel([{ ...textResult(""), finishReason: { unified: "error", raw: "overloaded" } }]);
     const agent = new BuiltInAgent({ model, system: "", settings, maxSteps: 3 });
     const t = await agent.runTurn({ index: 0, turn, history: [], tools: fakeTools({}) });
     expect(t.stopReason).toBe("error");
@@ -109,7 +119,9 @@ describe("BuiltInAgent", () => {
       ]),
       textResult("Couldn't find it."),
     ]);
-    const tools = fakeTools({ flaky: () => ({ isError: true, error: "timeout", result: null, output: "Error: timeout" }) });
+    const tools = fakeTools({
+      flaky: () => ({ isError: true, error: "timeout", result: null, output: "Error: timeout" }),
+    });
     const agent = new BuiltInAgent({ model, system: "", settings, maxSteps: 3 });
     const t = await agent.runTurn({ index: 0, turn, history: [], tools });
     expect(t.stopReason).toBe("end_turn");

@@ -41,7 +41,7 @@ describe("config", () => {
 
   it("rejects bad model strings, unknown keys and duplicate servers", () => {
     expect(() => parseConfig({ ...base, model: "claude-sonnet" })).toThrow(/provider:model/);
-    expect(() => parseConfig({ ...base, temprature: 0 })).toThrow();
+    expect(() => parseConfig({ ...base, temprature: 0 })).toThrow(/temprature/);
     const s = { name: "g", command: "node" };
     expect(() => parseConfig({ ...base, mcpServers: [s, s] })).toThrow(/duplicate/);
   });
@@ -66,6 +66,10 @@ describe("cases", () => {
     expect(() => parseCases(`{"id":"ok","turns":[{"role":"user","content":"q"}]}\n${two}`, "c.jsonl")).toThrow(
       /c\.jsonl:2.*multi-turn/s,
     );
-    expect(() => parseCases('{"id":"a","turns":[{"role":"user","content":"q"}]}\n{"id":"a","turns":[{"role":"user","content":"q"}]}')).toThrow(/duplicate/);
+    expect(() =>
+      parseCases(
+        '{"id":"a","turns":[{"role":"user","content":"q"}]}\n{"id":"a","turns":[{"role":"user","content":"q"}]}',
+      ),
+    ).toThrow(/duplicate/);
   });
 });

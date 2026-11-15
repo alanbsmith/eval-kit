@@ -155,5 +155,5 @@ function ignoredSettings(turns: TurnTrace[], settings: ModelSettings): string[] 
     for (const step of turn.steps)
       for (const w of step.warnings)
         if (w.type === "unsupported" && w.feature && configured.has(w.feature)) ignored.add(w.feature);
-  return [...ignored].sort();
+  return [...ignored].toSorted();
 }

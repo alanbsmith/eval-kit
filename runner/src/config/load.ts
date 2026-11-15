@@ -18,7 +18,7 @@ export function canonicalJson(value: unknown): string {
   return JSON.stringify(value, (_key, v: unknown) => {
     if (v && typeof v === "object" && !Array.isArray(v)) {
       return Object.fromEntries(
-        Object.entries(v as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+        Object.entries(v as Record<string, unknown>).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
       );
     }
     return v;
@@ -36,7 +36,9 @@ export function canonicalJson(value: unknown): string {
 export function hashConfig(config: RunConfig): string {
   const { name: _name, repeats: _repeats, concurrency: _concurrency, settings, ...rest } = config;
   const { maxRetries: _maxRetries, ...modelSettings } = settings;
-  return createHash("sha256").update(canonicalJson({ ...rest, settings: modelSettings })).digest("hex");
+  return createHash("sha256")
+    .update(canonicalJson({ ...rest, settings: modelSettings }))
+    .digest("hex");
 }
 
 export function parseConfig(raw: unknown, baseDir = process.cwd()): LoadedConfig {
@@ -55,12 +57,12 @@ export async function loadConfig(file: string): Promise<LoadedConfig> {
   try {
     raw = JSON.parse(text);
   } catch (err) {
-    throw new Error(`${file}: invalid JSON: ${errorMessage(err)}`);
+    throw new Error(`${file}: invalid JSON: ${errorMessage(err)}`, { cause: err });
   }
   try {
     return parseConfig(raw, path.dirname(path.resolve(file)));
   } catch (err) {
-    throw new Error(`${file}: ${formatError(err)}`);
+    throw new Error(`${file}: ${formatError(err)}`, { cause: err });
   }
 }
 
@@ -74,7 +76,7 @@ export function parseCases(text: string, source = "cases"): EvalCase[] {
     try {
       raw = JSON.parse(line);
     } catch (err) {
-      throw new Error(`${where}: invalid JSON: ${errorMessage(err)}`);
+      throw new Error(`${where}: invalid JSON: ${errorMessage(err)}`, { cause: err });
     }
     const parsed = EvalCaseSchema.safeParse(raw);
     if (!parsed.success) throw new Error(`${where}: ${formatError(parsed.error)}`);

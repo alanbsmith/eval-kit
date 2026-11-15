@@ -65,7 +65,7 @@ export class McpHost implements ToolExecutor {
     try {
       await client.connect(transport);
     } catch (err) {
-      throw new Error(`mcp server "${cfg.name}" failed to start: ${errorMessage(err)}`);
+      throw new Error(`mcp server "${cfg.name}" failed to start: ${errorMessage(err)}`, { cause: err });
     }
     const version = client.getServerVersion();
     const conn: Connected = {
@@ -116,11 +116,9 @@ export class McpHost implements ToolExecutor {
     }
     const t0 = performance.now();
     try {
-      const result = await conn.client.callTool(
-        { name, arguments: toolArgs },
-        undefined,
-        { timeout: this.opts.toolTimeoutMs ?? 60_000 },
-      );
+      const result = await conn.client.callTool({ name, arguments: toolArgs }, undefined, {
+        timeout: this.opts.toolTimeoutMs ?? 60_000,
+      });
       const latencyMs = performance.now() - t0;
       const server = conn.config.name;
       if (!hasContent(result)) {
@@ -152,7 +150,7 @@ async function listAllTools(client: Client) {
 }
 
 /** Expand `${VAR}` from the runner's env. Missing vars are an error, not an empty string. */
-export function expandEnv(env: Record<string, string>): Record<string, string> {
+function expandEnv(env: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(env)) {
     out[k] = v.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_m, name: string) => {
@@ -165,7 +163,7 @@ export function expandEnv(env: Record<string, string>): Record<string, string> {
 }
 
 /** Flatten an MCP CallToolResult into the text the model receives. */
-export function resultToText(result: CallToolResult): string {
+function resultToText(result: CallToolResult): string {
   const parts = result.content.map((c) => (c.type === "text" ? c.text : JSON.stringify(c)));
   if (parts.length) return parts.join("\n");
   if (result.structuredContent !== undefined) return JSON.stringify(result.structuredContent);

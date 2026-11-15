@@ -39,14 +39,7 @@ export const ToolCallTraceSchema = z.strictObject({
 export type ToolCallTrace = z.infer<typeof ToolCallTraceSchema>;
 
 /** Normalized finish reason of one model call. */
-export const FinishReasonSchema = z.enum([
-  "stop",
-  "tool-calls",
-  "length",
-  "content-filter",
-  "error",
-  "other",
-]);
+export const FinishReasonSchema = z.enum(["stop", "tool-calls", "length", "content-filter", "error", "other"]);
 export type FinishReason = z.infer<typeof FinishReasonSchema>;
 
 /** A provider warning for one model call, e.g. an ignored setting. */
