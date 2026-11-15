@@ -16,7 +16,7 @@ describe("config", () => {
     expect(a).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it("hash changes with anything that affects behaviour", () => {
+  it("hash changes with anything that affects behavior", () => {
     const a = parseConfig(base).hash;
     expect(parseConfig({ ...base, model: "anthropic:claude-haiku-5-5" }).hash).not.toBe(a);
     expect(parseConfig({ ...base, settings: { temperature: 1 } }).hash).not.toBe(a);
