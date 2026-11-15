@@ -1,8 +1,13 @@
 import { z } from "zod";
-import { ModelSettingsSchema, SnapshotSchema } from "./config.js";
+import { ModelSettingsSchema, PriceSchema, SnapshotSchema } from "./config.js";
 import { UserTurnSchema } from "./case.js";
 
-export const TRACE_SCHEMA_VERSION = 1 as const;
+/**
+ * 2: adds `costUsd` (per step and per run) and `model.price`.
+ * 1: the first format. Traces written before snapshot verification also lack
+ *    `snapshotStatus` and `mcpServers[].snapshot` but still say 1.
+ */
+export const TRACE_SCHEMA_VERSION = 2 as const;
 
 const nullableInt = z.number().int().nonnegative().nullable();
 
@@ -61,6 +66,8 @@ export const StepTraceSchema = z.strictObject({
   /** Model id the provider reported for this call. */
   responseModelId: z.string().nullable(),
   usage: UsageSchema,
+  /** USD for this model call at `model.price`; null if unpriced or tokens weren't reported. */
+  costUsd: z.number().nonnegative().nullable(),
   /** Latency of the model call alone. */
   latencyMs: z.number().nonnegative(),
   toolCalls: z.array(ToolCallTraceSchema),
@@ -153,6 +160,8 @@ export const TraceSchema = z.strictObject({
      * any step of this run. Effective settings = `settings` minus these.
      */
     ignoredSettings: z.array(z.string()),
+    /** Rates used for `costUsd` (USD per million tokens); null if the model has no price. */
+    price: PriceSchema.nullable(),
     maxSteps: z.number().int().positive(),
     system: z.string(),
   }),
@@ -176,6 +185,8 @@ export const TraceSchema = z.strictObject({
   finalAnswer: z.string().nullable(),
   stopReason: StopReasonSchema,
   usage: UsageSchema,
+  /** USD for the whole run (sum of step costs); null if any step is unpriced. */
+  costUsd: z.number().nonnegative().nullable(),
   error: ErrorTraceSchema.nullable(),
 });
 export type Trace = z.infer<typeof TraceSchema>;

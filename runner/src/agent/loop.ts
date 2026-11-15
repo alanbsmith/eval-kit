@@ -5,9 +5,13 @@ import { sumUsage, toErrorTrace } from "../trace/helpers.js";
 import type { ToolExecutor } from "./tools.js";
 import type { Message, Model, ModelResponse } from "../model/types.js";
 
+/** A step as an agent adapter reports it. The runner adds `costUsd`, since only it knows prices. */
+export type AgentStep = Omit<StepTrace, "costUsd">;
+export type AgentTurn = Omit<TurnTrace, "steps"> & { steps: AgentStep[] };
+
 /** Agent adapter: turns + tools in, turn traces out. The built-in loop is one implementation. */
 export interface AgentAdapter {
-  runTurn(input: TurnInput): Promise<TurnTrace>;
+  runTurn(input: TurnInput): Promise<AgentTurn>;
 }
 
 export interface TurnInput {
@@ -30,10 +34,10 @@ export interface BuiltInAgentOptions {
 export class BuiltInAgent implements AgentAdapter {
   constructor(private readonly opts: BuiltInAgentOptions) {}
 
-  async runTurn({ index, turn, history, tools, abortSignal }: TurnInput): Promise<TurnTrace> {
+  async runTurn({ index, turn, history, tools, abortSignal }: TurnInput): Promise<AgentTurn> {
     const { model, system, settings, maxSteps } = this.opts;
     history.push({ role: "user", content: turn.content });
-    const steps: StepTrace[] = [];
+    const steps: AgentStep[] = [];
     let stopReason: StopReason = "max_steps";
     let error: ErrorTrace | null = null;
 
@@ -50,7 +54,7 @@ export class BuiltInAgent implements AgentAdapter {
       const latencyMs = performance.now() - t0;
       history.push({ role: "assistant", text: res.text, toolCalls: res.toolCalls, native: res.native });
 
-      const step: StepTrace = {
+      const step: AgentStep = {
         index: i,
         text: res.text,
         reasoning: res.reasoning,

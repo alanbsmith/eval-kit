@@ -17,6 +17,20 @@ export const ModelSettingsSchema = z.strictObject({
 });
 export type ModelSettings = z.infer<typeof ModelSettingsSchema>;
 
+const RatesSchema = z.strictObject({
+  input: z.number().nonnegative(),
+  output: z.number().nonnegative(),
+  cacheRead: z.number().nonnegative(),
+  cacheWrite: z.number().nonnegative(),
+});
+
+/** USD per million tokens for one model. */
+export const PriceSchema = RatesSchema.extend({
+  /** Different rates when a call's input (cached included) exceeds `aboveInputTokens`. */
+  longContext: RatesSchema.extend({ aboveInputTokens: z.number().int().positive() }).optional(),
+});
+export type Price = z.infer<typeof PriceSchema>;
+
 export const McpServerConfigSchema = z.strictObject({
   /** Unique name, recorded on every tool call. */
   name: z.string().regex(/^[A-Za-z0-9_-]+$/),
@@ -67,6 +81,11 @@ export const RunConfigSchema = z.strictObject({
   concurrency: z.number().int().positive().default(1),
   mcpServers: z.array(McpServerConfigSchema).default([]),
   snapshot: SnapshotSchema.optional(),
+  /**
+   * Prices by model id, overriding or adding to the built-in table. Used only to
+   * compute costs, so it isn't part of the config hash.
+   */
+  pricing: z.record(z.string(), PriceSchema).default({}),
 });
 export type RunConfig = z.infer<typeof RunConfigSchema>;
 export type RunConfigInput = z.input<typeof RunConfigSchema>;
