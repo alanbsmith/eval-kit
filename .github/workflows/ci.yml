@@ -28,9 +28,30 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      # Format, lint, typecheck, tests, build, unused-code check. Tests use mock models: no API key needed.
-      - run: pnpm check
+      - name: Install
+        id: install
+        run: pnpm install --frozen-lockfile
+      # The same checks as `pnpm check`, as separate steps so the failing one shows on the PR.
+      # Each runs even if an earlier one failed (but not if the install did), so every failure shows at once.
+      - name: Format
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm format:check
+      - name: Lint
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm lint
+      - name: Typecheck
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm typecheck
+      # Tests use mock models: no API key needed.
+      - name: Test
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm test
+      - name: Build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm build
+      - name: Unused code (knip)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm knip
 
   commits:
     if: github.event_name == 'pull_request'
