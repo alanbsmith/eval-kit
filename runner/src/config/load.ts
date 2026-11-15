@@ -5,6 +5,7 @@ import { z } from "zod";
 import { EvalCaseSchema, type EvalCase } from "../schemas/case.js";
 import { RunConfigSchema, type RunConfig } from "../schemas/config.js";
 import { errorMessage } from "../trace/helpers.js";
+import { compareStrings } from "../util.js";
 
 export interface LoadedConfig {
   config: RunConfig;
@@ -18,7 +19,7 @@ export function canonicalJson(value: unknown): string {
   return JSON.stringify(value, (_key, v: unknown) => {
     if (v && typeof v === "object" && !Array.isArray(v)) {
       return Object.fromEntries(
-        Object.entries(v as Record<string, unknown>).toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+        Object.entries(v as Record<string, unknown>).toSorted(([a], [b]) => compareStrings(a, b)),
       );
     }
     return v;
@@ -28,13 +29,13 @@ export function canonicalJson(value: unknown): string {
 /**
  * SHA-256 of the parts of the config that can change what a single run does,
  * so traces with the same hash are comparable. Left out: `name` (a label),
- * `repeats` and `concurrency` (how many runs, not what each does), and
- * `settings.maxRetries` (transport retries). Hashed after defaults are filled
+ * `repeats` and `concurrency` (how many runs, not what each does),
+ * `settings.maxRetries` (transport retries), and `pricing` (only used for costs). Hashed after defaults are filled
  * in, so an explicit default hashes like an omitted one. `${VAR}` env
  * references are hashed unexpanded, so secrets never enter the hash.
  */
 export function hashConfig(config: RunConfig): string {
-  const { name: _name, repeats: _repeats, concurrency: _concurrency, settings, ...rest } = config;
+  const { name: _name, repeats: _repeats, concurrency: _concurrency, pricing: _pricing, settings, ...rest } = config;
   const { maxRetries: _maxRetries, ...modelSettings } = settings;
   return createHash("sha256")
     .update(canonicalJson({ ...rest, settings: modelSettings }))

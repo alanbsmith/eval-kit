@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, open, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { BuiltInAgent } from "../agent/loop.js";
+import { BuiltInAgent, type AgentTurn } from "../agent/loop.js";
 import type { LoadedConfig } from "../config/load.js";
 import { McpHost, type McpHostOptions } from "../mcp/host.js";
 import { resolveModel } from "../model/ai-sdk.js";
+import { costOf, priceFor, sumCosts } from "../model/pricing.js";
 import type { Message, Model } from "../model/types.js";
 import type { EvalCase } from "../schemas/case.js";
 import type { ModelSettings } from "../schemas/config.js";
@@ -17,7 +18,7 @@ import {
   type TurnTrace,
 } from "../schemas/trace.js";
 import { SnapshotCheckError, checkSnapshot } from "./snapshot.js";
-import { emptyUsage, sumUsage, toErrorTrace } from "../trace/helpers.js";
+import { emptyUsage, stepsOf, sumUsage, toErrorTrace } from "../trace/helpers.js";
 
 export interface RunOptions {
   loaded: LoadedConfig;
@@ -32,6 +33,12 @@ export interface RunOptions {
   onTrace?: (trace: Trace) => void;
   /** Stops new runs from starting. In-flight runs finish and are written. */
   abortSignal?: AbortSignal;
+  /**
+   * Stop starting new runs once recorded spend reaches this many US dollars.
+   * Runs already in flight finish, so the total can exceed it by up to
+   * `concurrency` runs. Requires a price for the model.
+   */
+  maxCostUsd?: number;
 }
 
 export interface RunStart {
@@ -47,6 +54,11 @@ export interface RunSummary {
   configFile: string;
   traces: number;
   errors: number;
+  /** Total USD across written traces; null if any was unpriced. */
+  costUsd: number | null;
+  /** Runs that never started, and why. */
+  notStarted: number;
+  stoppedBy: "max-cost" | "abort" | null;
 }
 
 /**
@@ -59,6 +71,12 @@ export async function runEval(opts: RunOptions): Promise<RunSummary> {
   const hostOpts: McpHostOptions = { baseDir: loaded.baseDir, ...opts.mcp };
 
   const model = opts.model ?? resolveModel(config.model);
+  const price = priceFor(model.modelId, config.pricing);
+  if (opts.maxCostUsd !== undefined && !price) {
+    throw new Error(
+      `can't enforce a spend cap: no price for model "${model.modelId}"; add it under "pricing" in the config`,
+    );
+  }
 
   // Fail before spending tokens: servers start, allow-lists match, no tool name
   // clashes, and any snapshot a server reports matches the config.
@@ -83,6 +101,11 @@ export async function runEval(opts: RunOptions): Promise<RunSummary> {
   let next = 0;
   let traces = 0;
   let errors = 0;
+  const costs: (number | null)[] = [];
+  // The cap counts what's known: a run with an unknown cost (tokens not reported)
+  // must not reset the total to "unknown" and switch the cap off.
+  let knownSpendUsd = 0;
+  const capReached = () => opts.maxCostUsd !== undefined && knownSpendUsd >= opts.maxCostUsd;
   const agent = new BuiltInAgent({
     model,
     system: config.system,
@@ -94,7 +117,7 @@ export async function runEval(opts: RunOptions): Promise<RunSummary> {
   // finish and get written, and the failure is re-thrown once all workers are done.
   let failure: { error: unknown } | undefined;
   const worker = async () => {
-    while (next < jobs.length && !failure && !opts.abortSignal?.aborted) {
+    while (next < jobs.length && !failure && !opts.abortSignal?.aborted && !capReached()) {
       const job = jobs[next++]!;
       try {
         const trace = await runOne(job.evalCase, job.repeat);
@@ -102,6 +125,8 @@ export async function runEval(opts: RunOptions): Promise<RunSummary> {
         await out.write(JSON.stringify(trace) + "\n");
         traces++;
         if (trace.error) errors++;
+        costs.push(trace.costUsd);
+        knownSpendUsd += trace.costUsd ?? 0;
         opts.onTrace?.(trace);
       } catch (error) {
         failure ??= { error };
@@ -112,7 +137,7 @@ export async function runEval(opts: RunOptions): Promise<RunSummary> {
   const runOne = async (evalCase: EvalCase, repeat: number): Promise<Trace> => {
     const startedAt = new Date();
     const t0 = performance.now();
-    const turns: TurnTrace[] = [];
+    const turns: AgentTurn[] = [];
     let host: McpHost | undefined;
     let error: Trace["error"] = null;
     let stage: ErrorTrace["stage"] = "mcp";
@@ -136,6 +161,10 @@ export async function runEval(opts: RunOptions): Promise<RunSummary> {
     }
     const last = turns.at(-1);
     error ??= last?.error ?? null;
+    const pricedTurns: TurnTrace[] = turns.map((t) => ({
+      ...t,
+      steps: t.steps.map((s) => ({ ...s, costUsd: costOf(s.usage, price) })),
+    }));
     return {
       schemaVersion: TRACE_SCHEMA_VERSION,
       runId,
@@ -153,6 +182,7 @@ export async function runEval(opts: RunOptions): Promise<RunSummary> {
         modelId: model.modelId,
         settings: config.settings,
         ignoredSettings: ignoredSettings(turns, config.settings),
+        price,
         maxSteps: config.maxSteps,
         system: config.system,
       },
@@ -160,10 +190,11 @@ export async function runEval(opts: RunOptions): Promise<RunSummary> {
       snapshotStatus,
       mcpServers: host?.servers ?? [],
       tools: host?.toolInfo ?? [],
-      turns,
+      turns: pricedTurns,
       finalAnswer: last?.output ?? null,
       stopReason: error ? "error" : (last?.stopReason ?? "error"),
       usage: turns.length ? sumUsage(turns.map((t) => t.usage)) : emptyUsage(),
+      costUsd: price ? sumCosts(stepsOf(pricedTurns).map((s) => s.costUsd)) : null,
       error,
     };
   };
@@ -175,16 +206,21 @@ export async function runEval(opts: RunOptions): Promise<RunSummary> {
     await out.close();
   }
   if (failure) throw failure.error;
-  return { runId, outFile, configFile, traces, errors };
+  const notStarted = jobs.length - next;
+  const stoppedBy = (): RunSummary["stoppedBy"] => {
+    if (!notStarted) return null;
+    if (opts.abortSignal?.aborted) return "abort";
+    return capReached() ? "max-cost" : null;
+  };
+  return { runId, outFile, configFile, traces, errors, costUsd: sumCosts(costs), notStarted, stoppedBy: stoppedBy() };
 }
 
 /** Configured settings the provider reported as unsupported in any step, sorted. */
-function ignoredSettings(turns: TurnTrace[], settings: ModelSettings): string[] {
+function ignoredSettings(turns: AgentTurn[], settings: ModelSettings): string[] {
   const configured = new Set(Object.keys(settings));
   const ignored = new Set<string>();
-  for (const turn of turns)
-    for (const step of turn.steps)
-      for (const w of step.warnings)
-        if (w.type === "unsupported" && w.feature && configured.has(w.feature)) ignored.add(w.feature);
+  for (const step of stepsOf(turns))
+    for (const w of step.warnings)
+      if (w.type === "unsupported" && w.feature && configured.has(w.feature)) ignored.add(w.feature);
   return [...ignored].toSorted();
 }

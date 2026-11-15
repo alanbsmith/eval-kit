@@ -59,7 +59,7 @@ describe("runEval against the stub graph MCP server", () => {
     expect(traces.map((t) => t.repeat)).toEqual([0, 1]);
     const t = traces[0]!;
     expect(t).toMatchObject({
-      schemaVersion: 1,
+      schemaVersion: 2,
       configHash: loaded.hash,
       caseId: "icon-button-a11y",
       stopReason: "end_turn",

@@ -14,12 +14,31 @@ pnpm eval-run --config examples/stub-graph/run.json --cases examples/stub-graph/
 
 Each invocation writes `runs/<timestamp>_<hash12>.jsonl` (traces) and `.config.json` (the parsed config and its hash).
 
-## Formats (`src/schemas/`, Zod, all at `schemaVersion: 1`)
+## Formats (`src/schemas/`, Zod; cases and configs at `schemaVersion: 1`, traces at `2`)
 
 - **Case** (`case.ts`): `id`, `turns` (exactly one user turn for now), optional `expected`. Extra fields are kept. `schemaVersion` is optional in case files and defaults to 1, so hand-written cases can leave it out.
-- **Config** (`config.ts`): `schemaVersion` (required), `model` (`provider:model`), `system`, `settings`, `maxSteps`, `repeats`, `concurrency`, `mcpServers[]` (`command`, `args`, `env` with `${VAR}` expansion, `cwd`, `allowTools`), `snapshot` (optional; when given, `id` and `version` are both required, and the version is part of the hash, so bump it whenever the data changes).
-  - **Hash** = SHA-256 of canonical JSON after defaults, over what can change a single run's behavior. `name`, `repeats`, `concurrency` and `settings.maxRetries` are left out, so traces with the same hash are comparable.
-- **Trace** (`trace.ts`, always written with `schemaVersion: 1`): ids, config hash, resolved provider/model and settings (with `ignoredSettings` the provider dropped), snapshot and `snapshotStatus`, MCP server versions and reported snapshots, the exact tool list, turns → steps → tool calls (args, `executed`, raw MCP result, latency, error), final answer, usage, stop reason. A turn that hits `maxSteps` records the last step's tool calls with `executed: false` without running them.
+- **Config** (`config.ts`): `schemaVersion` (required), `model` (`provider:model`), `system`, `settings`, `maxSteps`, `repeats`, `concurrency`, `mcpServers[]` (`command`, `args`, `env` with `${VAR}` expansion, `cwd`, `allowTools`), `snapshot` (optional; when given, `id` and `version` are both required, and the version is part of the hash, so bump it whenever the data changes), `pricing` (optional prices by model id, USD per million tokens; see Cost controls).
+  - **Hash** = SHA-256 of canonical JSON after defaults, over what can change a single run's behavior. `name`, `repeats`, `concurrency`, `settings.maxRetries` and `pricing` are left out, so traces with the same hash are comparable.
+- **Trace** (`trace.ts`, always written with `schemaVersion: 2`): ids, config hash, resolved provider/model and settings (with `ignoredSettings` the provider dropped) and the `price` used, snapshot and `snapshotStatus`, MCP server versions and reported snapshots, the exact tool list, turns → steps → tool calls (args, `executed`, raw MCP result, latency, error), final answer, usage, cost (`costUsd` per step and per run), stop reason. A turn that hits `maxSteps` records the last step's tool calls with `executed: false` without running them. Version 2 added the cost fields; tools reading traces should check `schemaVersion`.
+
+## Cost controls
+
+A full run is cases × repeats, and agent costs are heavy-tailed: one question that re-reads a growing context can cost many times a simple lookup. So count before you spend:
+
+```bash
+# 1. A cheap first run: one case per shape × source (`shape` and `source` case fields), one repeat, capped.
+pnpm eval-run --config run.json --cases cases.jsonl --pilot --max-cost 2
+# 2. Project the full run from what the pilot actually cost. Makes no model calls.
+pnpm eval-run --config run.json --cases cases.jsonl --estimate-from runs/<pilot>.jsonl
+# 3. The full run, with a cap.
+pnpm eval-run --config run.json --cases cases.jsonl --max-cost 40
+```
+
+- **Costs in traces:** every step has `costUsd`, every trace has a total `costUsd`, and `model.price` records the rates used, so costs can be recomputed if a price was wrong. A model with no price gets `null`, never a misleading $0.
+- **Prices** are USD per million tokens (input, output, cache read, cache write; Haiku 5.5 also has higher rates above 100K input tokens). The built-in table in `src/model/pricing.ts` covers current Claude models as of `DEFAULT_PRICING_AS_OF`. Add or override models under `pricing` in the config. Check prices before quoting dollar figures.
+- **`--max-cost <usd>`** is a cap for the whole command. It stops starting new runs once recorded spend reaches it; runs already in flight finish, so the total can go over by up to `concurrency` runs. It refuses to start if the model has no price.
+- **`--estimate-from`** projects by case `shape` × `source`: each group's mean measured cost × its planned runs (likely), and its most expensive measured run × planned runs (ceiling). A group the pilot didn't cover uses runs of the same shape, then all runs, and the output says which. It looks up shapes in the whole case file (so `--case` only narrows what's planned), leaves out traces with no cost and runs of unknown cases, and warns when the traces came from a different config.
+- **Failed model calls aren't counted.** A model call that fails records no step, so it adds no tokens or cost; failed API requests generally aren't billed, but totals and the cap only count calls that completed.
 
 ## Layout
 

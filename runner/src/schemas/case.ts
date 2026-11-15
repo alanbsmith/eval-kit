@@ -22,3 +22,16 @@ export const EvalCaseSchema = z.looseObject({
   expected: z.unknown().optional(),
 });
 export type EvalCase = z.infer<typeof EvalCaseSchema>;
+
+/**
+ * The case's `shape`: what it takes to answer (lookup, comparison, relational,
+ * aggregation, disambiguation, unanswerable). Optional and free-form; null when absent.
+ */
+export function caseShape(c: EvalCase): string | null {
+  return typeof c.shape === "string" ? c.shape : null;
+}
+
+/** Where the case came from (e.g. developer, team, generated). Optional and free-form; null when absent. */
+export function caseSource(c: EvalCase): string | null {
+  return typeof c.source === "string" ? c.source : null;
+}

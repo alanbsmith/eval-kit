@@ -31,3 +31,8 @@ export function sumUsage(usages: Usage[]): Usage {
   }
   return total;
 }
+
+/** Every step of every turn, in order. */
+export function stepsOf<S>(turns: readonly { steps: readonly S[] }[]): S[] {
+  return turns.flatMap((t) => t.steps);
+}
