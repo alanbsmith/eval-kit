@@ -1,0 +1,4 @@
+{"id":"icon-button-a11y","turns":[{"role":"user","content":"What does IconButton require for accessibility?"}],"expected":{"facts":["IconButton requires an aria-label"]},"tags":["a11y"]}
+{"id":"icon-button-icons","turns":[{"role":"user","content":"Which icons does IconButton use?"}],"expected":{"facts":["trashIcon","plusIcon"]}}
+{"id":"button-variants","turns":[{"role":"user","content":"What variants does Button have, and what is IconButton a variant of?"}],"expected":{"facts":["primary, secondary, tertiary","IconButton is a variant of Button"]}}
+{"id":"not-in-graph","turns":[{"role":"user","content":"What is the default border radius of Card?"}],"expected":{"behavior":"says the graph has no Card"}}

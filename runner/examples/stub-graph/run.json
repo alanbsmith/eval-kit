@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "name": "stub-graph-sonnet",
+  "model": "anthropic:claude-sonnet-5-5",
+  "system": "You answer questions about a design system. Use the graph tools to look things up and answer only from what they return. If the graph doesn't have the answer, say so.",
+  "settings": { "maxOutputTokens": 1024 },
+  "maxSteps": 8,
+  "repeats": 3,
+  "concurrency": 2,
+  "mcpServers": [
+    {
+      "name": "graph",
+      "command": "node",
+      "args": ["server.mjs"],
+      "env": { "SNAPSHOT_PATH": "snapshot.json" },
+      "allowTools": ["search_nodes", "get_node", "get_related"]
+    }
+  ],
+  "snapshot": { "id": "stub-design-system", "version": "2026-11-14" }
+}

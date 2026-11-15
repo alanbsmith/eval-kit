@@ -1,0 +1,159 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, open, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { BuiltInAgent } from "../agent/loop.js";
+import type { LoadedConfig } from "../config/load.js";
+import { McpHost, type McpHostOptions } from "../mcp/host.js";
+import { resolveModel } from "../model/ai-sdk.js";
+import type { Message, Model } from "../model/types.js";
+import type { EvalCase } from "../schemas/case.js";
+import type { ModelSettings } from "../schemas/config.js";
+import { TRACE_SCHEMA_VERSION, TraceSchema, type Trace, type TurnTrace } from "../schemas/trace.js";
+import { emptyUsage, sumUsage, toErrorTrace } from "../trace/helpers.js";
+
+export interface RunOptions {
+  loaded: LoadedConfig;
+  cases: EvalCase[];
+  /** Directory for the run's JSONL file. */
+  outDir: string;
+  /** Override the configured model (tests). Skips the API key check. */
+  model?: Model;
+  mcp?: Partial<Omit<McpHostOptions, "baseDir">>;
+  onTrace?: (trace: Trace) => void;
+  /** Stops new runs from starting. In-flight runs finish and are written. */
+  abortSignal?: AbortSignal;
+}
+
+export interface RunSummary {
+  runId: string;
+  outFile: string;
+  configFile: string;
+  traces: number;
+  errors: number;
+}
+
+/**
+ * Run every case `repeats` times. Each run gets freshly started MCP servers so
+ * no state leaks between runs. Writes one JSONL line per run as it finishes.
+ */
+export async function runEval(opts: RunOptions): Promise<RunSummary> {
+  const { loaded, cases, outDir } = opts;
+  const { config, hash } = loaded;
+  const hostOpts: McpHostOptions = { baseDir: loaded.baseDir, ...opts.mcp };
+
+  const model = opts.model ?? resolveModel(config.model);
+
+  // Fail before spending tokens: servers start, allow-lists match, no tool name clashes.
+  const probe = await McpHost.start(config.mcpServers, hostOpts);
+  await probe.close();
+
+  const runId = randomUUID();
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const base = `${stamp}_${hash.slice(0, 12)}`;
+  await mkdir(outDir, { recursive: true });
+  const outFile = path.join(outDir, `${base}.jsonl`);
+  const configFile = path.join(outDir, `${base}.config.json`);
+  await writeFile(configFile, JSON.stringify({ runId, configHash: hash, config }, null, 2) + "\n");
+  const out = await open(outFile, "a");
+
+  const jobs = cases.flatMap((c) => Array.from({ length: config.repeats }, (_, repeat) => ({ evalCase: c, repeat })));
+  let next = 0;
+  let traces = 0;
+  let errors = 0;
+  const agent = new BuiltInAgent({
+    model,
+    system: config.system,
+    settings: config.settings,
+    maxSteps: config.maxSteps,
+  });
+
+  // Workers never throw: the first failure stops new runs, in-flight runs still
+  // finish and get written, and the failure is re-thrown once all workers are done.
+  let failure: { error: unknown } | undefined;
+  const worker = async () => {
+    while (next < jobs.length && !failure && !opts.abortSignal?.aborted) {
+      const job = jobs[next++]!;
+      try {
+        const trace = await runOne(job.evalCase, job.repeat);
+        TraceSchema.parse(trace); // a malformed trace is a runner bug; fail loudly
+        await out.write(JSON.stringify(trace) + "\n");
+        traces++;
+        if (trace.error) errors++;
+        opts.onTrace?.(trace);
+      } catch (error) {
+        failure ??= { error };
+      }
+    }
+  };
+
+  const runOne = async (evalCase: EvalCase, repeat: number): Promise<Trace> => {
+    const startedAt = new Date();
+    const t0 = performance.now();
+    const turns: TurnTrace[] = [];
+    let host: McpHost | undefined;
+    let error: Trace["error"] = null;
+    try {
+      host = await McpHost.start(config.mcpServers, hostOpts);
+      const history: Message[] = [];
+      for (const [index, turn] of evalCase.turns.entries()) {
+        const t = await agent.runTurn({ index, turn, history, tools: host });
+        turns.push(t);
+        if (t.error) break;
+      }
+    } catch (err) {
+      error = toErrorTrace(host ? "runner" : "mcp", err);
+    } finally {
+      await host?.close();
+    }
+    const last = turns.at(-1);
+    error ??= last?.error ?? null;
+    return {
+      schemaVersion: TRACE_SCHEMA_VERSION,
+      runId,
+      traceId: randomUUID(),
+      configHash: hash,
+      configName: config.name ?? null,
+      caseId: evalCase.id,
+      repeat,
+      startedAt: startedAt.toISOString(),
+      endedAt: new Date().toISOString(),
+      durationMs: performance.now() - t0,
+      model: {
+        requested: config.model,
+        provider: model.provider,
+        modelId: model.modelId,
+        settings: config.settings,
+        ignoredSettings: ignoredSettings(turns, config.settings),
+        maxSteps: config.maxSteps,
+        system: config.system,
+      },
+      snapshot: config.snapshot ?? null,
+      mcpServers: host?.servers ?? [],
+      tools: host?.toolInfo ?? [],
+      turns,
+      finalAnswer: last?.output ?? null,
+      stopReason: error ? "error" : (last?.stopReason ?? "error"),
+      usage: turns.length ? sumUsage(turns.map((t) => t.usage)) : emptyUsage(),
+      error,
+    };
+  };
+
+  try {
+    await Promise.all(Array.from({ length: Math.min(config.concurrency, jobs.length) }, worker));
+  } finally {
+    await out.close();
+  }
+  if (failure) throw failure.error;
+  return { runId, outFile, configFile, traces, errors };
+}
+
+/** Configured settings the provider reported as unsupported in any step, sorted. */
+function ignoredSettings(turns: TurnTrace[], settings: ModelSettings): string[] {
+  const configured = new Set(Object.keys(settings));
+  const ignored = new Set<string>();
+  for (const turn of turns)
+    for (const step of turn.steps)
+      for (const w of step.warnings)
+        if (w.type === "unsupported" && w.feature && configured.has(w.feature)) ignored.add(w.feature);
+  return [...ignored].sort();
+}
