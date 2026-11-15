@@ -1,5 +1,5 @@
 {
-  "name": "@eval-kit/runner",
+  "name": "@alanbsmith/eval-kit-runner",
   "version": "0.1.0",
   "description": "Runs JSONL eval cases against a model + MCP tools and writes JSONL traces.",
   "type": "module",
