@@ -51,7 +51,7 @@ Runs already in flight finish. The summary's `stopped` is `{ by: "errors", error
 
 ## Layout
 
-- `src/model/ai-sdk.ts`: the only file in `src/` importing the Vercel AI SDK (tests also use `ai/test` mocks). It makes one model call per step with no tool execution. To add a provider, add an entry to `PROVIDERS` and the same key to `registry` in that file, plus its `@ai-sdk/*` package.
+- `src/model/ai-sdk.ts`: the only file in `src/` importing the Vercel AI SDK (tests also use `ai/test` mocks). It makes one model call per step with no tool execution. To add a provider, add an entry to `PROVIDERS` in that file (the registry is built from it), plus its `@ai-sdk/*` package.
 - `src/mcp/host.ts`: starts stdio servers with the official MCP SDK, applies allow-lists, times calls.
 - `src/agent/loop.ts`: the agent loop (`BuiltInAgent`, behind the `AgentAdapter` interface).
 - `src/runner/run.ts`: runs cases × repeats with fresh servers per run and fails fast before any model call.
