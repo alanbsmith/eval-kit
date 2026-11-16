@@ -7,6 +7,7 @@
 // Test hooks:
 // - SNAPSHOT_RESOURCE=off: don't offer the resource
 // - SNAPSHOT_RESOURCE=list-error: declare resources but fail resources/list
+// - TOOL_DELAY_MS=<ms>: wait this long before answering search_nodes or get_node
 // - SNAPSHOT_REPORT_FILE=<path>: serve the report text from this file, read on each request
 import { readFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -19,6 +20,8 @@ const snapshot = Object.freeze(JSON.parse(readFileSync(snapshotPath, "utf8")));
 const byId = new Map(snapshot.nodes.map((n) => [n.id, n]));
 
 const server = new McpServer({ name: "stub-graph", version: "0.1.0" });
+const toolDelayMs = Number(process.env.TOOL_DELAY_MS ?? 0);
+const delay = () => new Promise((resolve) => setTimeout(resolve, toolDelayMs));
 const json = (value) => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
 const fail = (message) => ({ isError: true, content: [{ type: "text", text: message }] });
 
@@ -32,6 +35,7 @@ server.registerTool(
     },
   },
   async ({ query, limit = 10 }) => {
+    await delay();
     const q = query.toLowerCase();
     const hits = snapshot.nodes
       .filter((n) => n.name.toLowerCase().includes(q) || (n.description ?? "").toLowerCase().includes(q))
@@ -44,7 +48,10 @@ server.registerTool(
 server.registerTool(
   "get_node",
   { description: "Get one node with all its properties.", inputSchema: { id: z.string() } },
-  async ({ id }) => (byId.has(id) ? json(byId.get(id)) : fail(`node not found: ${id}`)),
+  async ({ id }) => {
+    await delay();
+    return byId.has(id) ? json(byId.get(id)) : fail(`node not found: ${id}`);
+  },
 );
 
 server.registerTool(
