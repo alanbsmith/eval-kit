@@ -1,6 +1,6 @@
 import type { UserTurn } from "../schemas/case.js";
 import type { ModelSettings } from "../schemas/config.js";
-import type { ErrorTrace, StepTrace, StopReason, TurnTrace } from "../schemas/trace.js";
+import type { ErrorTrace, FinishReason, StepTrace, StopReason, TurnTrace } from "../schemas/trace.js";
 import { sumUsage, toErrorTrace } from "../trace/helpers.js";
 import type { ToolExecutor } from "./tools.js";
 import type { Message, Model, ModelResponse } from "../model/types.js";
@@ -69,7 +69,7 @@ export class BuiltInAgent implements AgentAdapter {
       steps.push(step);
 
       if (res.toolCalls.length === 0) {
-        stopReason = stopReasonFor(res.finishReason);
+        stopReason = STOP_REASON[res.finishReason];
         if (stopReason === "error") {
           error = {
             stage: "model",
@@ -108,6 +108,7 @@ export class BuiltInAgent implements AgentAdapter {
       const results = [];
       for (const call of res.toolCalls) {
         const r = await tools.call(call.name, call.args);
+        // Named fields only: a custom executor's extra properties must not reach the trace.
         step.toolCalls.push({
           id: call.id,
           name: call.name,
@@ -130,17 +131,12 @@ export class BuiltInAgent implements AgentAdapter {
   }
 }
 
-function stopReasonFor(finish: ModelResponse["finishReason"]): StopReason {
-  switch (finish) {
-    case "stop":
-      return "end_turn";
-    case "length":
-      return "length";
-    case "content-filter":
-      return "content_filter";
-    case "error":
-      return "error";
-    default:
-      return "other";
-  }
-}
+/** How a model call's finish reason ends a turn when it asked for no tools. */
+const STOP_REASON: Record<FinishReason, StopReason> = {
+  stop: "end_turn",
+  length: "length",
+  "content-filter": "content_filter",
+  error: "error",
+  "tool-calls": "other",
+  other: "other",
+};

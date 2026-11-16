@@ -2,8 +2,18 @@ import { z } from "zod";
 
 export const CONFIG_SCHEMA_VERSION = 1 as const;
 
+const MODEL_SPEC = /^(?<provider>[a-z0-9-]+):(?<modelId>[^\s:][^\s]*)$/;
+
+/** Split `provider:model`; null if it isn't one. The only definition of the format. */
+export function parseModelSpec(spec: string): { provider: string; modelId: string } | null {
+  const groups = MODEL_SPEC.exec(spec)?.groups;
+  return groups ? { provider: groups.provider!, modelId: groups.modelId! } : null;
+}
+
 /** `provider:model`, e.g. `anthropic:claude-sonnet-5-5`. */
-export const ModelSpecSchema = z.string().regex(/^[a-z0-9-]+:[^\s:][^\s]*$/, 'model must look like "provider:model"');
+export const ModelSpecSchema = z
+  .string()
+  .refine((spec) => parseModelSpec(spec) !== null, 'model must look like "provider:model"');
 
 export const ModelSettingsSchema = z.strictObject({
   temperature: z.number().min(0).optional(),

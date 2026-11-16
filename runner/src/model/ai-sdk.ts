@@ -17,7 +17,8 @@ import {
   type ModelMessage,
   type ToolSet,
 } from "ai";
-import type { FinishReason, Usage, Warning } from "../schemas/trace.js";
+import { parseModelSpec } from "../schemas/config.js";
+import { FinishReasonSchema, type FinishReason, type Usage, type Warning } from "../schemas/trace.js";
 import { ModelError, type Message, type Model, type ModelRequest, type ModelResponse } from "./types.js";
 
 // Warnings are recorded per step in the trace; the CLI prints each distinct one once.
@@ -27,26 +28,21 @@ if (globalThis.AI_SDK_LOG_WARNINGS === undefined) globalThis.AI_SDK_LOG_WARNINGS
 /**
  * Supported providers: the `provider` prefix of a model spec → the AI SDK
  * provider and the env var holding its API key. To add a provider, add an
- * entry here and the same key to `registry` below; `satisfies` makes a
- * missing registry key a compile error.
+ * entry here; the registry below is built from this table.
  */
 const PROVIDERS = {
   anthropic: { sdk: anthropic, apiKeyEnv: "ANTHROPIC_API_KEY" },
 };
 type ProviderName = keyof typeof PROVIDERS;
 
-const registry = createProviderRegistry({ anthropic: PROVIDERS.anthropic.sdk } satisfies {
-  [K in ProviderName]: (typeof PROVIDERS)[K]["sdk"];
-});
+const registry = createProviderRegistry(
+  Object.fromEntries(Object.entries(PROVIDERS).map(([name, { sdk }]) => [name, sdk])) as {
+    [K in ProviderName]: (typeof PROVIDERS)[K]["sdk"];
+  },
+);
 
 function isProviderName(name: string): name is ProviderName {
   return Object.hasOwn(PROVIDERS, name);
-}
-
-function parseModelSpec(spec: string): { provider: string; modelId: string } {
-  const i = spec.indexOf(":");
-  if (i <= 0 || i === spec.length - 1) throw new Error(`model "${spec}" must look like "provider:model"`);
-  return { provider: spec.slice(0, i), modelId: spec.slice(i + 1) };
 }
 
 /**
@@ -54,7 +50,9 @@ function parseModelSpec(spec: string): { provider: string; modelId: string } {
  * any work starts, if the provider is unknown or its API key env var is unset.
  */
 export function resolveModel(spec: string): Model {
-  const { provider, modelId } = parseModelSpec(spec);
+  const parsed = parseModelSpec(spec);
+  if (!parsed) throw new Error(`model "${spec}" must look like "provider:model"`);
+  const { provider, modelId } = parsed;
   if (!isProviderName(provider)) {
     throw new Error(`unknown provider "${provider}"; supported: ${Object.keys(PROVIDERS).join(", ")}`);
   }
@@ -158,16 +156,7 @@ function toModelMessages(messages: Message[]): ModelMessage[] {
 }
 
 function normalizeFinishReason(r: string): FinishReason {
-  switch (r) {
-    case "stop":
-    case "tool-calls":
-    case "length":
-    case "content-filter":
-    case "error":
-      return r;
-    default:
-      return "other";
-  }
+  return FinishReasonSchema.safeParse(r).data ?? "other";
 }
 
 function toWarning(w: CallWarning): Warning {
