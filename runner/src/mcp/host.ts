@@ -12,11 +12,8 @@ import { PACKAGE_NAME, PACKAGE_VERSION } from "../version.js";
 
 export interface McpHostOptions {
   baseDir: string;
-  /** Per-call timeout. */
-  toolTimeoutMs?: number;
   /** Where server stderr goes; defaults to the runner's stderr. */
-  stderr?: "inherit" | "ignore" | "pipe";
-  clientName?: string;
+  stderr?: "inherit" | "ignore";
 }
 
 interface Connected {
@@ -62,7 +59,7 @@ export class McpHost implements ToolExecutor {
       env: { ...getDefaultEnvironment(), ...expandEnv(cfg.env) },
       stderr: this.opts.stderr ?? "inherit",
     });
-    const client = new Client({ name: this.opts.clientName ?? PACKAGE_NAME, version: PACKAGE_VERSION });
+    const client = new Client({ name: PACKAGE_NAME, version: PACKAGE_VERSION });
     try {
       await client.connect(transport);
     } catch (err) {
@@ -125,7 +122,7 @@ export class McpHost implements ToolExecutor {
     const t0 = performance.now();
     try {
       const result = await conn.client.callTool({ name, arguments: toolArgs }, undefined, {
-        timeout: this.opts.toolTimeoutMs ?? 60_000,
+        timeout: conn.config.toolTimeoutMs,
       });
       const latencyMs = performance.now() - t0;
       const server = conn.config.name;

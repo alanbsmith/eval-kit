@@ -45,6 +45,11 @@ export const McpServerConfigSchema = z.strictObject({
   cwd: z.string().optional(),
   /** If set, only these tools are exposed to the model. */
   allowTools: z.array(z.string().min(1)).min(1).optional(),
+  /**
+   * How long one tool call may take before it fails with a timeout error (the
+   * run continues). It changes what a run can do, so it is part of the hash.
+   */
+  toolTimeoutMs: z.number().int().positive().default(60_000),
 });
 export type McpServerConfig = z.infer<typeof McpServerConfigSchema>;
 

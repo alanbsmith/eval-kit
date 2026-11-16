@@ -3,6 +3,8 @@ import { canonicalJson, parseCases, parseConfig } from "../src/config/load.js";
 
 const base = { schemaVersion: 1, model: "anthropic:claude-sonnet-5-5" };
 
+const withServer = (extra: object) => ({ ...base, mcpServers: [{ name: "g", command: "node", ...extra }] });
+
 describe("config", () => {
   it("fills defaults", () => {
     const { config } = parseConfig(base);
@@ -23,6 +25,26 @@ describe("config", () => {
     expect(parseConfig({ ...base, system: "be brief" }).hash).not.toBe(a);
     expect(parseConfig({ ...base, maxSteps: 3 }).hash).not.toBe(a);
     expect(parseConfig({ ...base, snapshot: { id: "g", version: "2" } }).hash).not.toBe(a);
+  });
+
+  it("hash changes with a server's toolTimeoutMs, and ignores an explicit default", () => {
+    const a = parseConfig(withServer({})).hash;
+    expect(parseConfig(withServer({ toolTimeoutMs: 5000 })).hash).not.toBe(a);
+    expect(parseConfig(withServer({ toolTimeoutMs: 60_000 })).hash).toBe(a);
+  });
+
+  it("toolTimeoutMs defaults to 60s, is set per server, and must be a positive integer", () => {
+    const servers = [
+      { name: "a", command: "node" },
+      { name: "b", command: "node", toolTimeoutMs: 1500 },
+    ];
+    const { config } = parseConfig({ ...base, mcpServers: servers });
+    expect(config.mcpServers.map((s) => s.toolTimeoutMs)).toEqual([60_000, 1500]);
+    for (const bad of [0, -1, 1.5, "10"]) {
+      expect(() => parseConfig({ ...base, mcpServers: [{ ...servers[0], toolTimeoutMs: bad }] })).toThrow(
+        /toolTimeoutMs/,
+      );
+    }
   });
 
   it("snapshot is optional, but needs a version when given", () => {

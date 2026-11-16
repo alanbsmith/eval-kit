@@ -170,6 +170,28 @@ describe("circuit breaker in a batch", () => {
     expect(traces.every((t) => t.stopReason === "end_turn" && t.error === null)).toBe(true);
   });
 
+  it("never counts a tool call that times out", async () => {
+    const opts = await setup();
+    opts.loaded.config.maxSteps = 2;
+    // The server answers after 3s but the config allows 300ms.
+    const server = opts.loaded.config.mcpServers[0]!;
+    server.env.TOOL_DELAY_MS = "3000";
+    server.toolTimeoutMs = 300;
+    const oneRun = [toolResult([{ id: "s", name: "search_nodes", args: { query: "x" } }]), textResult("gave up")];
+    const { model } = mockModel(Array.from({ length: 5 }, () => oneRun).flat());
+    const traces: Trace[] = [];
+    const summary = await runEval({ ...opts, model, onTrace: (t) => traces.push(t) });
+    expect(summary).toMatchObject({ traces: 5, errors: 0, stopped: null });
+    const calls = traces.flatMap((t) => t.turns.flatMap((turn) => turn.steps.flatMap((s) => s.toolCalls)));
+    expect(calls).toHaveLength(5);
+    for (const call of calls) {
+      expect(call).toMatchObject({ executed: true, isError: true, error: expect.stringMatching(/timed out/i) });
+      expect(call.latencyMs).toBeGreaterThanOrEqual(200);
+      expect(call.latencyMs).toBeLessThan(2000);
+    }
+    expect(traces.every((t) => t.stopReason === "end_turn" && t.error === null)).toBe(true);
+  });
+
   it("never counts runs that end at max_steps", async () => {
     const opts = await setup();
     opts.loaded.config.maxSteps = 1;
