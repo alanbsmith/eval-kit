@@ -9,20 +9,21 @@ The cortex holds the **why** behind eval-kit: why it's built this way, why the w
 
 ## Where things live
 
-| You need                                 | Look in                                                                                   |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------- |
-| What we're building, goals and non-goals | The root [README.md](../README.md), "Why" and "Principles"                                |
-| What's planned, in progress or done      | The Eval Kit board (project 3) and the milestones, read live (below)                      |
-| How to change the code, commands, layout | The root [README.md](../README.md), "Development"                                         |
-| How to write a commit or a PR            | The root [README.md](../README.md), "Commits"; PRs use `.github/pull_request_template.md` |
-| How to write an issue                    | The board's README, "Writing issues" (project 3)                                          |
-| What shipped in each release             | Nothing is released yet; see [now.md](now.md)                                             |
-| Why something is the way it is           | [decisions/](decisions/) in this folder, listed by `npx repo-cortex@0.1 list --decisions` |
-| What's undecided or deferred             | [open-questions.md](open-questions.md)                                                    |
-| Where things stand right now             | [now.md](now.md)                                                                          |
-| The project's own jargon                 | [glossary.md](glossary.md)                                                                |
-| Why a milestone exists and its lessons   | [milestones/](milestones/)                                                                |
-| Other projects, and what's private       | [related-projects.md](related-projects.md)                                                |
+| You need                                 | Look in                                                                                                       |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| What we're building, goals and non-goals | The root [README.md](../README.md), "Why" and "Principles"                                                    |
+| What's planned, in progress or done      | The Eval Kit board (project 3) and the milestones, read live (below)                                          |
+| How to change the code, commands, layout | The root [README.md](../README.md), "Development"                                                             |
+| How to write a commit or a PR            | The root [README.md](../README.md), "Commits"; PRs use `.github/pull_request_template.md`                     |
+| How to write an issue                    | The board's README, "Writing issues" (project 3)                                                              |
+| What shipped in each release             | Nothing is released yet; see [now.md](now.md)                                                                 |
+| Why something is the way it is           | [decisions/](decisions/) in this folder, listed by `npx repo-cortex@0.1 list --decisions`                     |
+| Plans and contracts that span projects   | The [connectome's README](https://github.com/alanbsmith/knowledge-base-connectome/blob/main/cortex/README.md) |
+| What's undecided or deferred             | [open-questions.md](open-questions.md)                                                                        |
+| Where things stand right now             | [now.md](now.md)                                                                                              |
+| The project's own jargon                 | [glossary.md](glossary.md)                                                                                    |
+| Why a milestone exists and its lessons   | [milestones/](milestones/)                                                                                    |
+| Other projects, and what's private       | [related-projects.md](related-projects.md)                                                                    |
 
 Earlier decisions are also recorded in issues labeled [`decision`](https://github.com/alanbsmith/eval-kit/issues?q=label%3Adecision), where the full thread is. The cortex holds them as files too; which is the one home is an [open question](open-questions.md).
 
