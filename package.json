@@ -16,6 +16,7 @@
     "lint": "oxlint --type-aware --deny-warnings",
     "lint:fix": "oxlint --type-aware --fix",
     "knip": "knip",
+    "check:cortex": "npx repo-cortex@0.1 check --strict",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm knip",
     "prepare": "husky"
   },
