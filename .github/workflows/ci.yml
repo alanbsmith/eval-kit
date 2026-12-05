@@ -21,6 +21,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Full history, so the cortex check can compare decisions with origin/main and date now.md.
+          fetch-depth: 0
           persist-credentials: false
       # Installs the pnpm version pinned in package.json's packageManager field.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -52,6 +54,9 @@ jobs:
       - name: Unused code (knip)
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: pnpm knip
+      - name: Cortex
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: pnpm check:cortex
 
   commits:
     if: github.event_name == 'pull_request'
