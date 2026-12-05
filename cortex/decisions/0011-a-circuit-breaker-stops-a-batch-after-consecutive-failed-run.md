@@ -1,6 +1,6 @@
 ---
 summary: A batch stops after 3 consecutive failed runs (configurable), or at once on errors that can't succeed on retry.
-status: proposed
+status: accepted
 decided-by: owner, on a recommendation
 date: 2026-11-15
 updated: 2026-12-05

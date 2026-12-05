@@ -1,6 +1,6 @@
 ---
 summary: Every external GitHub Action is pinned to a full commit SHA, kept fresh by Dependabot and audited by zizmor and actionlint.
-status: proposed
+status: accepted
 decided-by: owner, on a recommendation
 date: 2026-11-15
 updated: 2026-12-05

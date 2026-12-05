@@ -1,6 +1,6 @@
 ---
 summary: One pnpm workspace in one repo, with runner/ as the only package now and separately published packages as the tools arrive.
-status: proposed
+status: accepted
 decided-by: owner, on a recommendation
 date: 2026-11-15
 updated: 2026-12-05

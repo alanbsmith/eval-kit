@@ -1,6 +1,6 @@
 ---
 summary: The runner records full traces and never grades; a separate grader reads the stored traces afterwards.
-status: proposed
+status: accepted
 decided-by: owner, on a recommendation
 date: 2026-11-15
 updated: 2026-12-05

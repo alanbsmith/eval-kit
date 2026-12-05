@@ -1,6 +1,6 @@
 ---
 summary: Lint with oxlint and oxlint-tsgolint because typescript-eslint doesn't support TypeScript 7.
-status: proposed
+status: accepted
 decided-by: owner, on a recommendation
 date: 2026-11-15
 updated: 2026-12-05

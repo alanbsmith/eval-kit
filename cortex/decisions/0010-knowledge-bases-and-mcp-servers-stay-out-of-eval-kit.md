@@ -1,6 +1,6 @@
 ---
 summary: eval-kit holds only the tools; the knowledge bases and MCP servers it runs against live in other repos.
-status: proposed
+status: accepted
 decided-by: owner, on a recommendation
 date: 2026-11-15
 updated: 2026-12-05

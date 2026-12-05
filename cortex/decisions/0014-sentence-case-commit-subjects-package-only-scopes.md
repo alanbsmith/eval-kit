@@ -1,6 +1,6 @@
 ---
 summary: Commit subjects start with a capital letter, and a scope is a package name or left out.
-status: proposed
+status: accepted
 decided-by: owner, on a recommendation
 date: 2026-11-15
 updated: 2026-12-05

@@ -1,6 +1,6 @@
 ---
 summary: Plain pnpm workspaces manage the monorepo; no Nx or Turborepo until CI is slow or heavier tasks arrive.
-status: proposed
+status: accepted
 decided-by: owner, on a recommendation
 date: 2026-11-15
 updated: 2026-12-05

@@ -1,6 +1,6 @@
 ---
 summary: The why behind the project lives in cortex/, as plain Markdown in the repo, read on demand by planning sessions.
-status: proposed
+status: accepted
 decided-by: owner, on a recommendation
 date: 2026-12-05
 updated: 2026-12-05

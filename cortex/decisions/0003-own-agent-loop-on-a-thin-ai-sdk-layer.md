@@ -1,6 +1,6 @@
 ---
 summary: The runner runs its own agent loop and calls the Vercel AI SDK one step at a time, behind its own Model interface.
-status: proposed
+status: accepted
 decided-by: owner, on a recommendation
 date: 2026-11-15
 updated: 2026-12-05

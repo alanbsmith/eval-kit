@@ -1,6 +1,6 @@
 ---
 summary: The config hash covers everything that changes a single run's behavior, and leaves out labels, run counts and retries.
-status: proposed
+status: accepted
 decided-by: owner, on a recommendation
 date: 2026-11-15
 updated: 2026-12-05

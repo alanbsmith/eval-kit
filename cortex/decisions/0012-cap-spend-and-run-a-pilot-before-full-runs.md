@@ -1,6 +1,6 @@
 ---
 summary: Traces record dollar cost, and a run can be capped, piloted and estimated before the full matrix is paid for.
-status: proposed
+status: accepted
 decided-by: owner, on a recommendation
 date: 2026-11-15
 updated: 2026-12-05

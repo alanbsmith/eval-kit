@@ -1,6 +1,6 @@
 ---
 summary: Tools come from MCP servers over stdio through the official MCP SDK client, not the AI SDK's MCP client.
-status: proposed
+status: accepted
 decided-by: owner, on a recommendation
 date: 2026-11-15
 updated: 2026-12-05
