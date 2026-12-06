@@ -49,6 +49,16 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
+      - name: Fetch main for the stable ancestry check
+        if: github.ref_type == 'tag' || (github.ref == 'refs/heads/main' && inputs.version != '')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::$auth"
+          GIT_AUTH_HEADER="AUTHORIZATION: basic $auth" git \
+            --config-env=http.https://github.com/.extraheader=GIT_AUTH_HEADER \
+            fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
       - name: Resolve and validate the release
         id: release
         env:
@@ -95,7 +105,6 @@ jobs:
           fi
 
           if [ "$tag_request" = true ] || [ "$GITHUB_REF_TYPE" = tag ]; then
-            git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
             if [ "$tag_request" = true ]; then
               requested_ref="${INPUT_REF:-main}"
               # Keep the original main commit on a rerun.
