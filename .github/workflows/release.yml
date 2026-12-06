@@ -21,7 +21,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: release-${{ inputs.dry-run && 'dry-run' || 'publish' }}
+  group: release-${{ inputs.dry-run && 'dry-run' || inputs.version && 'tag' || 'publish' }}
   cancel-in-progress: false
 
 jobs:
@@ -37,7 +37,8 @@ jobs:
       alpha: ${{ steps.release.outputs.alpha }}
       dry-run: ${{ steps.release.outputs.dry-run }}
       create-tag: ${{ steps.release.outputs.create-tag }}
-      skip: ${{ steps.release.outputs.skip }}
+      tag-request: ${{ steps.release.outputs.tag-request }}
+      dist-tag: ${{ steps.release.outputs.dist-tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,33 +59,31 @@ jobs:
           dry_run=false
           alpha=false
           create_tag=false
+          tag_request=false
+          dist_tag=latest
           tag=""
+          sha="$(git rev-parse HEAD)"
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$INPUT_DRY_RUN" = true ]; then
             dry_run=true
           fi
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            tag="$GITHUB_REF_NAME"
-            # The dispatch already handles tags it creates. A manual dispatch on the tag can still recover a release.
-            if [ "$GITHUB_EVENT_NAME" = push ] &&
-              git for-each-ref --format='%(contents:subject)' "refs/tags/$tag" | grep -Eq '^Eval Kit Release workflow run [0-9]+$'; then
-              echo "skip=true" >> "$GITHUB_OUTPUT"
-              echo "The Release dispatch that created $tag handles publishing."
-              exit 0
-            fi
-          elif [ "$GITHUB_REF" = refs/heads/prerelease/alpha ]; then
-            if [ -n "$INPUT_VERSION" ]; then
+
+          if [ -n "$INPUT_VERSION" ]; then
+            if [ "$GITHUB_REF" != refs/heads/main ]; then
               echo "::error::Run from main to request a stable version."
               exit 1
             fi
-            alpha=true
-          elif [ -n "$INPUT_VERSION" ] && [ "$GITHUB_REF" = refs/heads/main ]; then
-            requested_ref="${INPUT_REF:-main}"
-            if [ "$requested_ref" = main ]; then requested_ref="$GITHUB_SHA"; fi
-            sha="$(git rev-parse --verify --end-of-options "${requested_ref}^{commit}")"
-            git checkout --detach "$sha"
+            if [[ ! "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::Enter a version like 1.2.3."
+              exit 1
+            fi
+            tag_request=true
             tag="v$INPUT_VERSION"
-            create_tag=true
-          elif [ "$dry_run" != true ] || [ -n "$INPUT_VERSION" ]; then
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="$GITHUB_REF_NAME"
+          elif [ "$GITHUB_REF" = refs/heads/prerelease/alpha ]; then
+            alpha=true
+            dist_tag=alpha
+          elif [ "$dry_run" != true ]; then
             echo "::error::For a stable dispatch, select main and enter the release version."
             exit 1
           fi
@@ -94,41 +93,93 @@ jobs:
             exit 1
           fi
 
+          if [ "$tag_request" = true ] || [ "$GITHUB_REF_TYPE" = tag ]; then
+            git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+            if [ "$tag_request" = true ]; then
+              requested_ref="${INPUT_REF:-main}"
+              # Keep the original main commit on a rerun.
+              if [ "$requested_ref" = main ]; then requested_ref="$GITHUB_SHA"; fi
+              sha="$(git rev-parse --verify --end-of-options "${requested_ref}^{commit}")"
+            fi
+            if ! git merge-base --is-ancestor "$sha" refs/remotes/origin/main; then
+              echo "::error::The release commit must be on main."
+              exit 1
+            fi
+          fi
+
+          if [ "$tag_request" = true ]; then
+            # Run tag checks with the workflow's copy before switching to the target.
+            tag_state="$(node scripts/release.mjs tag-state "$tag" "$sha")"
+            if [ "$tag_state" = missing ]; then
+              create_tag=true
+            else
+              echo "$tag already points to $sha."
+            fi
+            git checkout --detach "$sha"
+          fi
+
           if [ "$alpha" = true ]; then
             version="$(node scripts/release.mjs alpha-version)"
           else
             version="$(node scripts/release.mjs version)"
             tag="${tag:-v$version}"
             node scripts/release.mjs notes "$tag" > /dev/null
-            if [ "$create_tag" = true ] || [ "$GITHUB_REF_TYPE" = tag ]; then
-              if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
-                echo "::error::The release commit must be on main."
-                exit 1
-              fi
-            fi
-            if [ "$create_tag" = true ] && git show-ref --verify --quiet "refs/tags/$tag"; then
-              if [ "$GITHUB_RUN_ATTEMPT" = 1 ] ||
-                [ "$(git rev-parse "refs/tags/$tag^{commit}")" != "$(git rev-parse HEAD)" ] ||
-                [ "$(git for-each-ref --format='%(contents:subject)' "refs/tags/$tag")" != "Eval Kit Release workflow run $GITHUB_RUN_ID" ]; then
-                echo "::error::$tag already exists. It will never be moved."
-                exit 1
-              fi
-              create_tag=false
-            fi
           fi
 
           {
-            echo "sha=$(git rev-parse HEAD)"
+            echo "sha=$sha"
             echo "version=$version"
             echo "tag=$tag"
             echo "alpha=$alpha"
             echo "dry-run=$dry_run"
             echo "create-tag=$create_tag"
+            echo "tag-request=$tag_request"
+            echo "dist-tag=$dist_tag"
           } >> "$GITHUB_OUTPUT"
+
+  tag:
+    name: Create the release tag
+    needs: verify
+    if: needs.verify.outputs.dry-run == 'false' && needs.verify.outputs.create-tag == 'true'
+    environment: release-tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Create the annotated tag
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          RELEASE_SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Set RELEASE_TOKEN on the release-tag environment. See RELEASING.md."
+            exit 1
+          fi
+          repo="repos/$GITHUB_REPOSITORY"
+          # Verify may have run before another request created this tag.
+          existing="$(gh api "$repo/git/matching-refs/tags/$TAG" \
+            --jq '.[] | select(.ref == "refs/tags/'"$TAG"'") | [.object.type, .object.sha] | @tsv')"
+          if [ -n "$existing" ]; then
+            IFS=$'\t' read -r type sha <<< "$existing"
+            while [ "$type" = tag ]; do
+              target="$(gh api "$repo/git/tags/$sha" --jq '[.object.type, .object.sha] | @tsv')"
+              IFS=$'\t' read -r type sha <<< "$target"
+            done
+            if [ "$type" != commit ] || [ "$sha" != "$RELEASE_SHA" ]; then
+              echo "::error::$TAG exists and does not point to $RELEASE_SHA."
+              exit 1
+            fi
+            echo "$TAG already points to $RELEASE_SHA."
+            exit 0
+          fi
+          tag_sha="$(gh api --method POST "$repo/git/tags" \
+            -f tag="$TAG" -f message="$TAG" -f object="$RELEASE_SHA" -f type=commit --jq .sha)"
+          gh api --method POST "$repo/git/refs" \
+            -f ref="refs/tags/$TAG" -f sha="$tag_sha" --jq .ref
 
   ci:
     needs: verify
-    if: needs.verify.outputs.skip != 'true'
+    if: needs.verify.outputs.tag-request == 'false' || needs.verify.outputs.dry-run == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] actionlint compatibility
@@ -137,7 +188,7 @@ jobs:
 
   audit:
     needs: verify
-    if: needs.verify.outputs.skip != 'true'
+    if: needs.verify.outputs.tag-request == 'false' || needs.verify.outputs.dry-run == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/actions-audit.yml # zizmor: ignore[self-repository] actionlint compatibility
@@ -154,6 +205,7 @@ jobs:
       VERSION: ${{ needs.verify.outputs.version }}
       TAG: ${{ needs.verify.outputs.tag }}
       ALPHA: ${{ needs.verify.outputs.alpha }}
+      DIST_TAG: ${{ needs.verify.outputs.dist-tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -186,9 +238,7 @@ jobs:
       - name: Dry-run the publish
         if: needs.verify.outputs.dry-run == 'true'
         run: |
-          dist_tag=latest
-          if [ "$ALPHA" = true ]; then dist_tag=alpha; fi
-          npm publish ./tarballs/*.tgz --access public --tag "$dist_tag" --dry-run
+          npm publish ./tarballs/*.tgz --access public --tag "$DIST_TAG" --dry-run
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tarballs
@@ -197,9 +247,9 @@ jobs:
           retention-days: 7
 
   publish:
-    name: Tag and publish
+    name: Publish to npm
     needs: [verify, pack]
-    if: needs.verify.outputs.dry-run == 'false'
+    if: needs.verify.outputs.dry-run == 'false' && needs.verify.outputs.tag-request == 'false'
     environment: release
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -208,6 +258,7 @@ jobs:
     env:
       VERSION: ${{ needs.verify.outputs.version }}
       ALPHA: ${{ needs.verify.outputs.alpha }}
+      DIST_TAG: ${{ needs.verify.outputs.dist-tag }}
     steps:
       # No checkout or package build in the job that holds release credentials.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -218,7 +269,7 @@ jobs:
         with:
           name: tarballs
           path: tarballs
-      - name: Check npm before creating a tag
+      - name: Check registry versions
         id: registry
         run: |
           npm_version="$(npm --version)"
@@ -262,43 +313,10 @@ jobs:
             console.log("publish=true");
           }
           NODE
-      - name: Create the annotated tag
-        if: needs.verify.outputs.create-tag == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          TAG: ${{ needs.verify.outputs.tag }}
-          RELEASE_SHA: ${{ needs.verify.outputs.sha }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::error::Set RELEASE_TOKEN on the release environment. See RELEASING.md."
-            exit 1
-          fi
-          message="Eval Kit Release workflow run $GITHUB_RUN_ID"
-          existing="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" \
-            --jq '.[] | select(.ref == "refs/tags/'"$TAG"'") | .object.sha')"
-          if [ -n "$existing" ]; then
-            # A failed publish can be retried without rerunning Verify or moving the tag.
-            actual="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$existing" --jq '[.object.sha, .message] | @tsv')"
-            if [ "$actual" != "$(printf '%s\t%s' "$RELEASE_SHA" "$message")" ]; then
-              echo "::error::$TAG already exists and does not belong to this release."
-              exit 1
-            fi
-            echo "$TAG already points to $RELEASE_SHA."
-            exit 0
-          fi
-          tag_sha="$(gh api --method POST "repos/$GITHUB_REPOSITORY/git/tags" \
-            -f tag="$TAG" -f message="$message" \
-            -f object="$RELEASE_SHA" -f type=commit \
-            -f 'tagger[name]=github-actions[bot]' \
-            -f 'tagger[email]=41898282+github-actions[bot]@users.noreply.github.com' --jq .sha)"
-          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
-            -f ref="refs/tags/$TAG" -f sha="$tag_sha" --jq .ref
       - name: Publish the tarball
         if: steps.registry.outputs.publish == 'true'
         run: |
-          dist_tag=latest
-          if [ "$ALPHA" = true ]; then dist_tag=alpha; fi
-          npm publish ./tarballs/*.tgz --access public --tag "$dist_tag" --provenance
+          npm publish ./tarballs/*.tgz --access public --tag "$DIST_TAG" --provenance
 
   github-release:
     needs: [verify, pack, publish]

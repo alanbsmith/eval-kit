@@ -66,3 +66,24 @@ await test("applying an alpha changes the runner manifest version", (context) =>
   assert.equal(run("set-version", "0.2.0-alpha.3").status, 0);
   assert.equal(run("version").stdout.trim(), "0.2.0-alpha.3");
 });
+
+await test("tag state permits missing tags and tags on the same commit", (context) => {
+  const { git, run } = fixture(context);
+  const commit = git("rev-parse", "HEAD");
+  assert.equal(run("tag-state", "v0.1.0", commit).stdout.trim(), "missing");
+  git("tag", "-a", "v0.1.0", "-m", "Version 0.1.0");
+  assert.equal(run("tag-state", "v0.1.0", commit).stdout.trim(), "existing");
+  git("tag", "v0.1.1");
+  assert.equal(run("tag-state", "v0.1.1", commit).stdout.trim(), "existing");
+});
+
+await test("tag state refuses tags on other commits or tags that cannot peel to a commit", (context) => {
+  const { git, run, advance } = fixture(context);
+  git("tag", "v0.1.0");
+  const tree = git("rev-parse", "HEAD^{tree}");
+  git("tag", "-a", "v0.1.1", tree, "-m", "Not a commit");
+  advance("New release candidate");
+  const commit = git("rev-parse", "HEAD");
+  assert.match(run("tag-state", "v0.1.0", commit).stderr, /already points to/);
+  assert.match(run("tag-state", "v0.1.1", commit).stderr, /does not point to a commit/);
+});

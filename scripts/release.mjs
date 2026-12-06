@@ -57,8 +57,25 @@ function releaseNotes(tag, version) {
   throw new Error(`CHANGELOG.md needs a dated, non-empty entry headed "### ${version} (YYYY-MM-DD)".`);
 }
 
-function run([command, value]) {
+function tagState(tag, commit) {
+  if (!stableTag.test(tag)) throw new Error(`Expected a stable tag like v1.2.3, got "${tag}".`);
+
+  const ref = `refs/tags/${tag}`;
+  if (!git("for-each-ref", "--format=%(refname)", ref).split("\n").includes(ref)) return "missing";
+
+  let target;
+  try {
+    target = git("rev-parse", "--verify", `${ref}^{commit}`);
+  } catch {
+    throw new Error(`${tag} exists but does not point to a commit.`);
+  }
+  if (target !== commit) throw new Error(`${tag} already points to ${target}. It will never be moved.`);
+  return "existing";
+}
+
+function run([command, value, commit]) {
   if (command === "alpha-version") return alphaVersion();
+  if (command === "tag-state") return tagState(value, commit);
 
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
   switch (command) {
@@ -72,7 +89,9 @@ function run([command, value]) {
       writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
       return `Set ${manifestPath} version to ${value}.`;
     default:
-      throw new Error("Usage: node scripts/release.mjs <version|notes <tag>|alpha-version|set-version <version>>");
+      throw new Error(
+        "Usage: node scripts/release.mjs <version|notes <tag>|alpha-version|set-version <version>|tag-state <tag> <sha>>",
+      );
   }
 }
 
