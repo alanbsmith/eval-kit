@@ -4,7 +4,7 @@ The workspace currently ships `@alanbsmith/eval-kit-runner`. Stable releases use
 
 ## Stable releases
 
-1. If releasing from alpha, run **Actions → Prepare stable release → Run workflow** on `main` and open the PR linked in the run summary. Otherwise, open a release PR against `main`. Update the version in `runner/package.json` and prepare the [changelog](CHANGELOG.md) entry under `### X.Y.Z (YYYY-MM-DD)`. Review and merge the PR. For a release from alpha, use **Create a merge commit** to preserve alpha history.
+1. If releasing from alpha, run **Actions → Release from alpha → Run workflow** on `main` and open the PR linked in the run summary. Otherwise, open a release PR against `main`. Update the version in `runner/package.json` and prepare the [changelog](CHANGELOG.md) entry under `### X.Y.Z (YYYY-MM-DD)`. Review and merge the PR. For a release from alpha, use **Create a merge commit** to preserve alpha history.
 2. In **Actions → Release → Run workflow**, select `main` and enter the version, such as `0.1.0`. Keep the default `ref` of `main` or use a specific commit on `main`. Leave **dry-run** on to verify the ref, run CI, build and install the tarball, and dry-run npm publishing. A dry run can also use the version and changelog from a selected branch by leaving the version input blank.
 3. Run Release again with **dry-run** off and approve the `release-tag` deployment. That run creates the annotated tag. Approve the separate `release` deployment in the run triggered by the tag. The second run builds, tests and publishes the tarball with npm provenance, creates the GitHub release, and dispatches Forward merge.
 

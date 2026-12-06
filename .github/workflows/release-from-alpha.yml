@@ -1,0 +1,86 @@
+name: Release from alpha
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-from-alpha
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Open the release PR
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # This environment restricts the token to main. Its PAT lets the new PR trigger normal CI.
+    environment: forward-merge
+    steps:
+      - name: Open the release PR
+        env:
+          GH_TOKEN: ${{ secrets.FORWARD_MERGE_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::FORWARD_MERGE_TOKEN is required to open the release PR."
+            exit 1
+          fi
+
+          repo="repos/$GH_REPO"
+          branch=merge/prerelease-alpha-into-main
+          open_pr="$(gh pr list --repo "$GH_REPO" --base main --head "$branch" --state open \
+            --json url,isCrossRepository --jq '[.[] | select(.isCrossRepository == false)][0].url // empty')"
+          if [ -n "$open_pr" ]; then
+            echo "::notice::Release PR already open: $open_pr"
+            echo "Release PR already open: $open_pr" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          existing="$(gh api "$repo/git/matching-refs/heads/$branch" \
+            --jq '.[] | select(.ref == "refs/heads/merge/prerelease-alpha-into-main") | .object.sha')"
+          if [ -n "$existing" ]; then
+            echo "::error::$branch already exists without an open release PR. Delete the leftover branch in GitHub and rerun."
+            exit 1
+          fi
+
+          main_sha="$(gh api "$repo/git/ref/heads/main" --jq .object.sha)"
+          alpha_sha="$(gh api "$repo/git/ref/heads/prerelease/alpha" --jq .object.sha)"
+          ahead="$(gh api "$repo/compare/$main_sha...$alpha_sha" --jq .ahead_by)"
+          if [ "$ahead" = 0 ]; then
+            echo "::notice::prerelease/alpha has no changes to release into main."
+            exit 0
+          fi
+          main_tree="$(gh api "$repo/git/commits/$main_sha" --jq .tree.sha)"
+          alpha_tree="$(gh api "$repo/git/commits/$alpha_sha" --jq .tree.sha)"
+          if [ "$main_tree" = "$alpha_tree" ]; then
+            echo "::notice::prerelease/alpha has no changes to release into main."
+            exit 0
+          fi
+
+          gh api --method POST "$repo/git/refs" -f ref="refs/heads/$branch" -f sha="$alpha_sha" --jq .ref
+          pr="$(gh pr create --repo "$GH_REPO" --base main --head "$branch" \
+            --title 'chore: Merge prerelease/alpha into main' --body-file - <<'PR_BODY'
+          ## Issue
+
+          Stable release of the changes already merged into alpha.
+
+          ## Summary
+
+          Promote the alpha tip to main. Update the runner version and prepare the dated changelog entry on this branch.
+
+          ## Release Category
+
+          Infrastructure
+
+          ## Release Notes
+
+          None. The changes are listed in the PRs merged into alpha.
+
+          ## For the reviewer
+
+          Review the runner version and changelog, then use **Create a merge commit**. After merging, run **Release** from main. See RELEASING.md.
+          PR_BODY
+          )"
+          echo "Release PR: $pr" >> "$GITHUB_STEP_SUMMARY"
