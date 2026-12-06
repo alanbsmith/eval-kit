@@ -154,7 +154,14 @@ jobs:
           fi
 
           if [ "$alpha" = true ]; then
-            version="$(node scripts/release.mjs alpha-version)"
+            args=()
+            if [ "$GITHUB_EVENT_NAME" = push ]; then args+=(--allow-missing-stable); fi
+            version="$(node scripts/release.mjs alpha-version "${args[@]}")"
+            if [ -z "$version" ]; then
+              echo "::notice::No stable release yet, so no alpha is published. The first alpha follows the first stable release."
+              # Leave release outputs unset so the later jobs all skip.
+              exit 0
+            fi
           else
             args=("$sha")
             if [ -n "$tag" ]; then args+=("$tag"); fi

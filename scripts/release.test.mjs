@@ -129,3 +129,27 @@ await test("release ref resolution pins main and distinguishes origin branches f
   }
   assert.match(run("resolve-ref", annotation, started).stderr, /ref must be a branch or a commit SHA, not a tag/);
 });
+
+await test("the alpha push option skips only when no stable tag is reachable", (context) => {
+  const { run, git, advance } = fixture(context);
+  git("tag", "v0.1.0-alpha.1");
+  git("switch", "-qc", "prerelease/alpha");
+  advance("Alpha change");
+  git("switch", "-q", "main");
+  advance("Stable change");
+  git("tag", "v0.1.0");
+  git("switch", "-q", "prerelease/alpha");
+
+  const skipped = run("alpha-version", "--allow-missing-stable");
+  assert.equal(skipped.status, 0);
+  assert.equal(skipped.stdout.trim(), "");
+  assert.match(run("alpha-version").stderr, /Publish the first stable release/);
+
+  git("tag", "v0.2.1");
+  const invalid = run("alpha-version", "--allow-missing-stable");
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /v0\.2\.0 must be reachable/);
+
+  git("tag", "v0.2.0");
+  assert.equal(run("alpha-version", "--allow-missing-stable").stdout.trim(), "0.3.0-alpha.0");
+});
