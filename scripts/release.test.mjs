@@ -87,3 +87,17 @@ await test("tag state refuses tags on other commits or tags that cannot peel to 
   assert.match(run("tag-state", "v0.1.0", commit).stderr, /already points to/);
   assert.match(run("tag-state", "v0.1.1", commit).stderr, /does not point to a commit/);
 });
+
+await test("stable verification reads the selected commit rather than the checkout", (context) => {
+  const { git, run, changelog } = fixture(context);
+  const unreleased = git("rev-parse", "HEAD");
+  changelog("0.1.0 (2026-12-06)");
+  git("add", "CHANGELOG.md");
+  git("commit", "-qm", "Prepare stable release");
+  const release = git("rev-parse", "HEAD");
+  git("checkout", "--detach", "-q", unreleased);
+
+  assert.equal(run("verify-stable", release, "v0.1.0").stdout.trim(), "0.1.0");
+  assert.match(run("verify-stable", release, "v0.1.1").stderr, /does not match/);
+  assert.match(run("verify-stable", unreleased, "v0.1.0").stderr, /dated, non-empty/);
+});

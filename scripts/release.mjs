@@ -33,11 +33,10 @@ function alphaVersion() {
   return `${major}.${BigInt(minor) + 1n}.0-alpha.${commits}`;
 }
 
-function releaseNotes(tag, version) {
+function releaseNotes(tag, version, changelog = readFileSync("CHANGELOG.md", "utf8"), ref = "HEAD") {
   if (!stableTag.test(tag)) throw new Error(`Expected a stable tag like v1.2.3, got "${tag}".`);
   if (tag !== `v${version}`) throw new Error(`${tag} does not match ${manifestPath} version ${version}.`);
 
-  const changelog = readFileSync("CHANGELOG.md", "utf8");
   const entries = changelog.split(/^### /m).slice(1);
   for (const entry of entries) {
     const [heading, ...lines] = entry.split(/\r?\n/);
@@ -47,7 +46,7 @@ function releaseNotes(tag, version) {
     if (!heading.endsWith(")") || !/^\d{4}-\d{2}-\d{2}$/.test(heading.slice(version.length + 2, -1)) || !body) {
       break;
     }
-    const previous = stableTags("HEAD").find((candidate) => candidate !== tag);
+    const previous = stableTags(ref).find((candidate) => candidate !== tag);
     if (previous && process.env.GITHUB_REPOSITORY) {
       return `${body}\n\n**Full changelog**: https://github.com/${process.env.GITHUB_REPOSITORY}/compare/${previous}...${tag}`;
     }
@@ -77,6 +76,14 @@ function run([command, value, commit]) {
   if (command === "alpha-version") return alphaVersion();
   if (command === "tag-state") return tagState(value, commit);
 
+  if (command === "verify-stable") {
+    // Treat the release candidate as Git data. Its code never runs in Verify.
+    if (!/^[0-9a-f]{40}$/.test(value)) throw new Error("Expected a full release commit SHA.");
+    const { version } = JSON.parse(git("show", `${value}:${manifestPath}`));
+    releaseNotes(commit ?? `v${version}`, version, git("show", `${value}:CHANGELOG.md`), value);
+    return version;
+  }
+
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
   switch (command) {
     case "version":
@@ -90,7 +97,7 @@ function run([command, value, commit]) {
       return `Set ${manifestPath} version to ${value}.`;
     default:
       throw new Error(
-        "Usage: node scripts/release.mjs <version|notes <tag>|alpha-version|set-version <version>|tag-state <tag> <sha>>",
+        "Usage: node scripts/release.mjs <version|notes <tag>|alpha-version|set-version <version>|tag-state <tag> <sha>|verify-stable <sha> [tag]>",
       );
   }
 }
