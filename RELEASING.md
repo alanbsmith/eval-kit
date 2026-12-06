@@ -4,26 +4,13 @@ The workspace currently ships `@alanbsmith/eval-kit-runner`. Stable releases use
 
 ## Stable releases
 
-1. Change the version in `runner/package.json` and write the release notes in [CHANGELOG.md](CHANGELOG.md) under `### X.Y.Z (YYYY-MM-DD)`. Review and merge the release PR into `main`.
+1. If releasing from alpha, run **Actions → Prepare stable release → Run workflow** on `main` and open the PR linked in the run summary. Otherwise, open a release PR against `main`. Update the version in `runner/package.json` and prepare the [changelog](CHANGELOG.md) entry under `### X.Y.Z (YYYY-MM-DD)`. Review and merge the PR. For a release from alpha, use **Create a merge commit** to preserve alpha history.
 2. In **Actions → Release → Run workflow**, select `main` and enter the version, such as `0.1.0`. Keep the default `ref` of `main` or use a specific commit on `main`. Leave **dry-run** on to verify the ref, run CI, build and install the tarball, and dry-run npm publishing. A dry run can also use the version and changelog from a selected branch by leaving the version input blank.
 3. Run Release again with **dry-run** off and approve the `release-tag` deployment. That run creates the annotated tag. Approve the separate `release` deployment in the run triggered by the tag. The second run builds, tests and publishes the tarball with npm provenance, creates the GitHub release, and dispatches Forward merge.
 
 An existing tag on the requested commit lets the tagging run finish without changing it. A tag on a different commit stops the run. If publishing fails, use **Re-run failed jobs** on the tag-triggered run. After the tarball artifact expires at seven days, use **Re-run all jobs** to rebuild it. Publishing skips a version already on npm and refuses to move `latest` back to an older version. You can also recover by dispatching Release from the existing tag with **dry-run** off and the version input blank.
 
 For a manual release, push an annotated `vX.Y.Z` tag at the reviewed release commit on `main`. The tag triggers the same checks, publishing, GitHub release, and forward merge with the single `release` approval.
-
-### Preparing a stable release from alpha
-
-Open the release PR into `main` from a throwaway branch, using the current alpha tip. This keeps the alpha branch available after the release PR is merged. In fish, run:
-
-```fish
-set repo alanbsmith/eval-kit
-set sha (gh api repos/$repo/git/ref/heads/prerelease/alpha --jq .object.sha)
-and gh api --method POST repos/$repo/git/refs -f ref=refs/heads/merge/prerelease-alpha-into-main -f sha="$sha"
-and gh pr create --repo $repo --base main --head merge/prerelease-alpha-into-main
-```
-
-If the branch already exists, check for an open PR using it. If no open PR uses it, delete the leftover branch before retrying. Merge with a merge commit to preserve alpha's history.
 
 ## Alpha releases
 
