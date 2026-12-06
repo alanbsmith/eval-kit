@@ -36,7 +36,7 @@ The tag triggers the usual checks, publishing, GitHub release, and forward merge
 
 ## GitHub release environments
 
-Require owner approval on `release` and `release-tag`, with self-review allowed. Leave `forward-merge` without a required reviewer so pushes to `main` can merge forward automatically and **Release from alpha** can open its PR without another approval.
+Require owner approval on `release` and `release-tag`. Restrict `forward-merge` to `main` for forward merges and release PR preparation.
 
 | Environment     | Allowed refs                                | Environment secret                                                                                          |
 | --------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -44,25 +44,7 @@ Require owner approval on `release` and `release-tag`, with self-review allowed.
 | `release-tag`   | `main` branch                               | `RELEASE_TOKEN`, scoped to this repository with Contents read and write                                     |
 | `forward-merge` | `main` branch                               | `FORWARD_MERGE_TOKEN`, scoped to this repository with Contents, Pull requests, and Workflows read and write |
 
-Run these commands in Bash as the repository owner. On an existing environment, check its allowed refs and add only missing policies.
-
-```bash
-repo=alanbsmith/eval-kit
-owner_id=$(gh api users/alanbsmith --jq .id)
-for env_name in release release-tag; do
-  printf '{"reviewers":[{"type":"User","id":%s}],"prevent_self_review":false,"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}\n' "$owner_id" |
-    gh api --method PUT "repos/$repo/environments/$env_name" --input -
-done
-printf '%s\n' '{"reviewers":[],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' |
-  gh api --method PUT "repos/$repo/environments/forward-merge" --input -
-gh api --method POST "repos/$repo/environments/release/deployment-branch-policies" -f name='v*' -f type=tag
-gh api --method POST "repos/$repo/environments/release/deployment-branch-policies" -f name=prerelease/alpha -f type=branch
-for env_name in release-tag forward-merge; do
-  gh api --method POST "repos/$repo/environments/$env_name/deployment-branch-policies" -f name=main -f type=branch
-done
-gh secret set RELEASE_TOKEN --repo "$repo" --env release-tag
-gh secret set FORWARD_MERGE_TOKEN --repo "$repo" --env forward-merge
-```
+Configure the environments and store their secrets in the [repository’s environment settings](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments).
 
 ## Before the first npm release
 
