@@ -3,6 +3,14 @@
   "version": "0.1.0",
   "description": "Runs JSONL eval cases against a model + MCP tools and writes JSONL traces.",
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alanbsmith/eval-kit.git",
+    "directory": "runner"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "bin": {
     "eval-run": "./dist/cli.js"
   },

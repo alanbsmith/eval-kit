@@ -112,3 +112,7 @@ Git hooks (husky):
 - **commit-msg** runs commitlint.
 
 Hooks run `pnpm`, so a GUI git client needs Node 26 and pnpm on its `PATH`. If commits from one fail with "pnpm: not found", add your nvm setup to `~/.config/husky/init.sh`.
+
+### Releases
+
+See [Releasing Eval Kit](RELEASING.md) for stable releases, alpha prereleases, and repository setup.

@@ -1,0 +1,84 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+
+const manifestPath = "runner/package.json";
+const stableTag = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const alpha = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.0-alpha\.(0|[1-9]\d*)$/;
+
+function git(...args) {
+  return execFileSync("git", args, { encoding: "utf8" }).trim();
+}
+
+function stableTags(ref) {
+  return git("tag", "--merged", ref, "--sort=-version:refname", "--list", "v*")
+    .split("\n")
+    .filter((tag) => stableTag.test(tag));
+}
+
+function alphaVersion() {
+  if (git("rev-parse", "--is-shallow-repository") !== "false") {
+    throw new Error("Alpha versions require a full clone.");
+  }
+
+  const tags = stableTags("HEAD");
+  const newest = tags[0];
+  if (!newest) throw new Error("Publish the first stable release before computing an alpha version.");
+
+  const [, major, minor] = stableTag.exec(newest);
+  const baseline = `v${major}.${minor}.0`;
+  if (!tags.includes(baseline)) throw new Error(`${baseline} must be reachable from HEAD.`);
+
+  // Patch tags leave the count untouched. Keeping alpha history append-only keeps the count unique.
+  const commits = git("rev-list", "--count", `refs/tags/${baseline}..HEAD`);
+  return `${major}.${BigInt(minor) + 1n}.0-alpha.${commits}`;
+}
+
+function releaseNotes(tag, version) {
+  if (!stableTag.test(tag)) throw new Error(`Expected a stable tag like v1.2.3, got "${tag}".`);
+  if (tag !== `v${version}`) throw new Error(`${tag} does not match ${manifestPath} version ${version}.`);
+
+  const changelog = readFileSync("CHANGELOG.md", "utf8");
+  const entries = changelog.split(/^### /m).slice(1);
+  for (const entry of entries) {
+    const [heading, ...lines] = entry.split(/\r?\n/);
+    if (!heading.startsWith(`${version} (`)) continue;
+
+    const body = lines.join("\n").trim();
+    if (!heading.endsWith(")") || !/^\d{4}-\d{2}-\d{2}$/.test(heading.slice(version.length + 2, -1)) || !body) {
+      break;
+    }
+    const previous = stableTags("HEAD").find((candidate) => candidate !== tag);
+    if (previous && process.env.GITHUB_REPOSITORY) {
+      return `${body}\n\n**Full changelog**: https://github.com/${process.env.GITHUB_REPOSITORY}/compare/${previous}...${tag}`;
+    }
+    return body;
+  }
+
+  throw new Error(`CHANGELOG.md needs a dated, non-empty entry headed "### ${version} (YYYY-MM-DD)".`);
+}
+
+function run([command, value]) {
+  if (command === "alpha-version") return alphaVersion();
+
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  switch (command) {
+    case "version":
+      return manifest.version;
+    case "notes":
+      return releaseNotes(value, manifest.version);
+    case "set-version":
+      if (!alpha.test(value)) throw new Error("Expected an alpha version like 0.2.0-alpha.7.");
+      manifest.version = value;
+      writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+      return `Set ${manifestPath} version to ${value}.`;
+    default:
+      throw new Error("Usage: node scripts/release.mjs <version|notes <tag>|alpha-version|set-version <version>>");
+  }
+}
+
+try {
+  console.log(run(process.argv.slice(2)));
+} catch (error) {
+  console.error(`::error::${error.message}`);
+  process.exitCode = 1;
+}

@@ -1,0 +1,342 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+    branches: [prerelease/alpha]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable version to tag on main (X.Y.Z). Leave blank for a dry run of the selected ref or an alpha.
+        type: string
+      ref:
+        description: Commit or ref on main to tag when a version is supplied
+        type: string
+        default: main
+      dry-run:
+        description: Verify, build and pack without tagging or publishing
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: release-${{ inputs.dry-run && 'dry-run' || 'publish' }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      sha: ${{ steps.release.outputs.sha }}
+      version: ${{ steps.release.outputs.version }}
+      tag: ${{ steps.release.outputs.tag }}
+      alpha: ${{ steps.release.outputs.alpha }}
+      dry-run: ${{ steps.release.outputs.dry-run }}
+      create-tag: ${{ steps.release.outputs.create-tag }}
+      skip: ${{ steps.release.outputs.skip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Resolve and validate the release
+        id: release
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_REF: ${{ inputs.ref }}
+          INPUT_DRY_RUN: ${{ inputs.dry-run }}
+          PRIVATE_REPO: ${{ github.event.repository.private }}
+        run: |
+          dry_run=false
+          alpha=false
+          create_tag=false
+          tag=""
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$INPUT_DRY_RUN" = true ]; then
+            dry_run=true
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="$GITHUB_REF_NAME"
+            # The dispatch already handles tags it creates. A manual dispatch on the tag can still recover a release.
+            if [ "$GITHUB_EVENT_NAME" = push ] &&
+              git for-each-ref --format='%(contents:subject)' "refs/tags/$tag" | grep -Eq '^Eval Kit Release workflow run [0-9]+$'; then
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              echo "The Release dispatch that created $tag handles publishing."
+              exit 0
+            fi
+          elif [ "$GITHUB_REF" = refs/heads/prerelease/alpha ]; then
+            if [ -n "$INPUT_VERSION" ]; then
+              echo "::error::Run from main to request a stable version."
+              exit 1
+            fi
+            alpha=true
+          elif [ -n "$INPUT_VERSION" ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+            requested_ref="${INPUT_REF:-main}"
+            if [ "$requested_ref" = main ]; then requested_ref="$GITHUB_SHA"; fi
+            sha="$(git rev-parse --verify --end-of-options "${requested_ref}^{commit}")"
+            git checkout --detach "$sha"
+            tag="v$INPUT_VERSION"
+            create_tag=true
+          elif [ "$dry_run" != true ] || [ -n "$INPUT_VERSION" ]; then
+            echo "::error::For a stable dispatch, select main and enter the release version."
+            exit 1
+          fi
+
+          if [ "$dry_run" != true ] && [ "$PRIVATE_REPO" = true ]; then
+            echo "::error::A public repository is required for npm provenance and release approval. Run a dry run here."
+            exit 1
+          fi
+
+          if [ "$alpha" = true ]; then
+            version="$(node scripts/release.mjs alpha-version)"
+          else
+            version="$(node scripts/release.mjs version)"
+            tag="${tag:-v$version}"
+            node scripts/release.mjs notes "$tag" > /dev/null
+            if [ "$create_tag" = true ] || [ "$GITHUB_REF_TYPE" = tag ]; then
+              if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+                echo "::error::The release commit must be on main."
+                exit 1
+              fi
+            fi
+            if [ "$create_tag" = true ] && git show-ref --verify --quiet "refs/tags/$tag"; then
+              if [ "$GITHUB_RUN_ATTEMPT" = 1 ] ||
+                [ "$(git rev-parse "refs/tags/$tag^{commit}")" != "$(git rev-parse HEAD)" ] ||
+                [ "$(git for-each-ref --format='%(contents:subject)' "refs/tags/$tag")" != "Eval Kit Release workflow run $GITHUB_RUN_ID" ]; then
+                echo "::error::$tag already exists. It will never be moved."
+                exit 1
+              fi
+              create_tag=false
+            fi
+          fi
+
+          {
+            echo "sha=$(git rev-parse HEAD)"
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "alpha=$alpha"
+            echo "dry-run=$dry_run"
+            echo "create-tag=$create_tag"
+          } >> "$GITHUB_OUTPUT"
+
+  ci:
+    needs: verify
+    if: needs.verify.outputs.skip != 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] actionlint compatibility
+    with:
+      ref: ${{ needs.verify.outputs.sha }}
+
+  audit:
+    needs: verify
+    if: needs.verify.outputs.skip != 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/actions-audit.yml # zizmor: ignore[self-repository] actionlint compatibility
+    with:
+      ref: ${{ needs.verify.outputs.sha }}
+
+  pack:
+    needs: [verify, ci, audit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      TAG: ${{ needs.verify.outputs.tag }}
+      ALPHA: ${{ needs.verify.outputs.alpha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Build and pack the runner
+        run: |
+          pnpm install --frozen-lockfile
+          if [ "$ALPHA" = true ]; then
+            node scripts/release.mjs set-version "$VERSION"
+          fi
+          pnpm --filter @alanbsmith/eval-kit-runner build
+          pnpm --filter @alanbsmith/eval-kit-runner pack --pack-destination "$PWD/tarballs"
+          if [ "$ALPHA" = false ]; then
+            node scripts/release.mjs notes "$TAG" > tarballs/release-notes.md
+          fi
+      - name: Smoke test the installed tarball # zizmor: ignore[adhoc-packages] exercise installation from the artifact
+        run: |
+          smoke="$(mktemp -d)"
+          npm install --prefix "$smoke" --ignore-scripts ./tarballs/*.tgz
+          "$smoke/node_modules/.bin/eval-run" --help
+          actual="$(node -p 'require(process.argv[1]).version' "$smoke/node_modules/@alanbsmith/eval-kit-runner/package.json")"
+          test "$actual" = "$VERSION"
+      - name: Dry-run the publish
+        if: needs.verify.outputs.dry-run == 'true'
+        run: |
+          dist_tag=latest
+          if [ "$ALPHA" = true ]; then dist_tag=alpha; fi
+          npm publish ./tarballs/*.tgz --access public --tag "$dist_tag" --dry-run
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tarballs
+          path: tarballs
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Tag and publish
+    needs: [verify, pack]
+    if: needs.verify.outputs.dry-run == 'false'
+    environment: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write # npm trusted publishing
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      ALPHA: ${{ needs.verify.outputs.alpha }}
+    steps:
+      # No checkout or package build in the job that holds release credentials.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tarballs
+          path: tarballs
+      - name: Check npm before creating a tag
+        id: registry
+        run: |
+          npm_version="$(npm --version)"
+          if [ "$(printf '%s\n' 11.5.1 "$npm_version" | sort -V | head -n 1)" != 11.5.1 ]; then
+            echo "::error::npm $npm_version is too old for trusted publishing (requires 11.5.1)."
+            exit 1
+          fi
+          node --input-type=module - <<'NODE' >> "$GITHUB_OUTPUT"
+          const response = await fetch("https://registry.npmjs.org/@alanbsmith%2Feval-kit-runner", {
+            headers: { Accept: "application/vnd.npm.install-v1+json", "Cache-Control": "no-cache" },
+          });
+          if (response.status === 404) throw new Error("Bootstrap the npm package first. See RELEASING.md.");
+          if (!response.ok) throw new Error(`npm registry returned HTTP ${response.status}.`);
+          const { versions, "dist-tags": tags } = await response.json();
+          const { VERSION, ALPHA } = process.env;
+          const parse = (value) => {
+            const match = /^(\d+)\.(\d+)\.(\d+)(?:-alpha\.(\d+))?$/.exec(value);
+            if (!match) throw new Error(`Unexpected release version: ${value}`);
+            return [...match.slice(1, 4).map(BigInt), match[4] === undefined ? null : BigInt(match[4])];
+          };
+          const compare = (left, right) => {
+            const a = parse(left);
+            const b = parse(right);
+            for (let index = 0; index < a.length; index++) {
+              if (a[index] === b[index]) continue;
+              return a[index] === null || (b[index] !== null && a[index] > b[index]) ? 1 : -1;
+            }
+            return 0;
+          };
+          const alreadyPublished = Object.hasOwn(versions, VERSION);
+          const stale = [tags.latest, ...(ALPHA === "true" ? [tags.alpha] : [])]
+            .filter(Boolean)
+            .some((value) => compare(value, VERSION) > 0);
+          if (stale && ALPHA !== "true" && !alreadyPublished) {
+            throw new Error(`A newer stable version is already published. Refusing to release ${VERSION}.`);
+          }
+          if (alreadyPublished || stale) {
+            console.error(alreadyPublished ? `${VERSION} is already published.` : `A newer version supersedes ${VERSION}.`);
+            console.log("publish=false");
+          } else {
+            console.log("publish=true");
+          }
+          NODE
+      - name: Create the annotated tag
+        if: needs.verify.outputs.create-tag == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          RELEASE_SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Set RELEASE_TOKEN on the release environment. See RELEASING.md."
+            exit 1
+          fi
+          message="Eval Kit Release workflow run $GITHUB_RUN_ID"
+          existing="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" \
+            --jq '.[] | select(.ref == "refs/tags/'"$TAG"'") | .object.sha')"
+          if [ -n "$existing" ]; then
+            # A failed publish can be retried without rerunning Verify or moving the tag.
+            actual="$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$existing" --jq '[.object.sha, .message] | @tsv')"
+            if [ "$actual" != "$(printf '%s\t%s' "$RELEASE_SHA" "$message")" ]; then
+              echo "::error::$TAG already exists and does not belong to this release."
+              exit 1
+            fi
+            echo "$TAG already points to $RELEASE_SHA."
+            exit 0
+          fi
+          tag_sha="$(gh api --method POST "repos/$GITHUB_REPOSITORY/git/tags" \
+            -f tag="$TAG" -f message="$message" \
+            -f object="$RELEASE_SHA" -f type=commit \
+            -f 'tagger[name]=github-actions[bot]' \
+            -f 'tagger[email]=41898282+github-actions[bot]@users.noreply.github.com' --jq .sha)"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f ref="refs/tags/$TAG" -f sha="$tag_sha" --jq .ref
+      - name: Publish the tarball
+        if: steps.registry.outputs.publish == 'true'
+        run: |
+          dist_tag=latest
+          if [ "$ALPHA" = true ]; then dist_tag=alpha; fi
+          npm publish ./tarballs/*.tgz --access public --tag "$dist_tag" --provenance
+
+  github-release:
+    needs: [verify, pack, publish]
+    if: needs.verify.outputs.alpha == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.verify.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tarballs
+          path: tarballs
+      - name: Create the GitHub release
+        run: |
+          if is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            if [ "$is_draft" = true ]; then
+              echo "::error::$TAG has an interrupted draft release. Finish or remove the draft before rerunning."
+              exit 1
+            fi
+            echo "$TAG already has a GitHub release."
+            exit 0
+          fi
+          gh release create "$TAG" tarballs/*.tgz --verify-tag --title "$TAG" --notes-file tarballs/release-notes.md
+
+  forward-merge:
+    needs: github-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the forward merge on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run forward-merge.yml --ref main
