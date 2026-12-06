@@ -1,6 +1,6 @@
 ---
 summary: Questions that are undecided or deliberately deferred, why, and what would reopen each.
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 # Open questions
@@ -22,10 +22,10 @@ One entry per question. When one is settled, write a decision in [decisions/](de
 - **Why it's open:** #15 asks when `schemaVersion` changes, how long tools keep reading older files, and whether packages start in one Changesets `fixed` group. A data point on #15: the snapshot fields from #50 were added under trace version 1 without a bump, so "v1 traces exist in two shapes"; #52 then bumped traces to version 2.
 - **Reopen when:** the schemas package is cut (#8), or before the next change to a file format.
 
-## Should the project be renamed before the first public release?
+## What are the packages and the repo called after the rename?
 
-- **Why it's open:** #18 notes that another project, `@eval-kit/core`, has the same name and purpose, so "a rename is still worth considering before the first public release (#19)." Nothing says it was decided either way.
-- **Reopen when:** the repo goes public or 0.1.0 is about to publish (#19).
+- **Why it's open:** [0016](decisions/0016-rename-to-agent-eval-toolkit.md) settles the project name and the `@agent-eval-toolkit` org. It doesn't say what the packages are called under it (`runner`, or a prefix), whether the GitHub repo is renamed, or when `@alanbsmith/eval-kit-runner` is deprecated.
+- **Reopen when:** the rename work starts, or before 0.1.0 publishes (#19).
 
 ## Where do decisions live: the cortex or `decision` issues?
 
