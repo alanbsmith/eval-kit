@@ -44,6 +44,11 @@ Require owner approval on `release` and `release-tag`. Restrict `forward-merge` 
 | `release-tag`   | `main` branch                               | `RELEASE_TOKEN`, scoped to this repository with Contents read and write                                     |
 | `forward-merge` | `main` branch                               | `FORWARD_MERGE_TOKEN`, scoped to this repository with Contents, Pull requests, and Workflows read and write |
 
+The repository rulesets must allow these operations:
+
+- The tag token must be allowed to create `v*` tags. Otherwise, the tag job fails after approval.
+- The forward-merge token must be allowed to push directly to `prerelease/alpha` under the pull request rule. Otherwise, a conflict-free forward merge fails at the push.
+
 Run these commands in Bash as the repository owner. On an existing environment, check its allowed refs and add only missing policies.
 
 ```bash
