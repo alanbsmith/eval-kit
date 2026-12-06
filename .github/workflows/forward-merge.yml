@@ -42,7 +42,7 @@ jobs:
             --jq 'any(.[]; .ref == "refs/heads/prerelease/alpha")')"
           echo "exists=$exists" >> "$GITHUB_OUTPUT"
           if [ "$exists" = "false" ]; then
-            echo "Create prerelease/alpha after the first stable release. See RELEASING.md."
+            echo "::notice::prerelease/alpha does not exist. Nothing to forward-merge."
           fi
       - if: steps.alpha.outputs.exists == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -97,7 +97,7 @@ jobs:
           if git merge-base --is-ancestor HEAD "$main_sha" && git diff --quiet HEAD "$main_sha"; then
             missing=""
             for tag in $(git tag --list 'v[0-9]*' --merged "$main_sha" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true); do
-              if ! git merge-base --is-ancestor "$tag" HEAD; then
+              if ! git merge-base --is-ancestor "refs/tags/$tag" HEAD; then
                 missing="${missing} ${tag}"
               fi
             done
