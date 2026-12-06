@@ -36,7 +36,7 @@ The tag triggers the usual checks, publishing, GitHub release, and forward merge
 
 ## GitHub release environments
 
-Configure three environments with the owner as required reviewer and self-review allowed.
+Require owner approval on `release` and `release-tag`, with self-review allowed. Leave `forward-merge` without a required reviewer so pushes to `main` can merge forward automatically and **Release from alpha** can open its PR without another approval.
 
 | Environment     | Allowed refs                                | Environment secret                                                                                          |
 | --------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -49,10 +49,12 @@ Run these commands in Bash as the repository owner. On an existing environment, 
 ```bash
 repo=alanbsmith/eval-kit
 owner_id=$(gh api users/alanbsmith --jq .id)
-for env_name in release release-tag forward-merge; do
+for env_name in release release-tag; do
   printf '{"reviewers":[{"type":"User","id":%s}],"prevent_self_review":false,"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}\n' "$owner_id" |
     gh api --method PUT "repos/$repo/environments/$env_name" --input -
 done
+printf '%s\n' '{"reviewers":[],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' |
+  gh api --method PUT "repos/$repo/environments/forward-merge" --input -
 gh api --method POST "repos/$repo/environments/release/deployment-branch-policies" -f name='v*' -f type=tag
 gh api --method POST "repos/$repo/environments/release/deployment-branch-policies" -f name=prerelease/alpha -f type=branch
 for env_name in release-tag forward-merge; do
