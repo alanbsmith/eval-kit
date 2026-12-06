@@ -47,7 +47,14 @@ jobs:
           fi
 
           main_sha="$(gh api "$repo/git/ref/heads/main" --jq .object.sha)"
-          alpha_sha="$(gh api "$repo/git/ref/heads/prerelease/alpha" --jq .object.sha)"
+          if ! alpha_sha="$(gh api "$repo/git/ref/heads/prerelease/alpha" --jq .object.sha 2>&1)"; then
+            if [[ "$alpha_sha" == *"(HTTP 404)"* ]]; then
+              echo "::notice::prerelease/alpha does not exist. Nothing to promote."
+              exit 0
+            fi
+            echo "$alpha_sha" >&2
+            exit 1
+          fi
           ahead="$(gh api "$repo/compare/$main_sha...$alpha_sha" --jq .ahead_by)"
           if [ "$ahead" = 0 ]; then
             echo "::notice::prerelease/alpha has no changes to release into main."

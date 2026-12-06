@@ -10,18 +10,18 @@ on:
         description: Stable version to tag on main (X.Y.Z). Leave blank for a dry run of the selected ref or an alpha.
         type: string
       ref:
-        description: Commit or ref on main to tag when a version is supplied
+        description: Branch on origin or full commit SHA to tag when a version is supplied
         type: string
         default: main
       dry-run:
-        description: Verify, build and pack without tagging or publishing
+        description: Verify without tagging or publishing. Leave version blank to also build and pack.
         type: boolean
         default: true
 
 permissions: {}
 
 concurrency:
-  group: release-${{ inputs.dry-run && 'dry-run' || inputs.version && 'tag' || 'publish' }}
+  group: release
   queue: max
   cancel-in-progress: false
 
@@ -83,7 +83,7 @@ jobs:
               echo "::error::Run from main to request a stable version."
               exit 1
             fi
-            if [[ ! "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            if [[ "$INPUT_VERSION" == *$'\n'* || ! "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
               echo "::error::Enter a version like 1.2.3."
               exit 1
             fi
@@ -104,16 +104,16 @@ jobs:
             exit 1
           fi
 
+          if [ "$tag_request" = true ]; then
+            sha="$(node scripts/release.mjs resolve-ref "${INPUT_REF:-main}" "$GITHUB_SHA")"
+          fi
           if [ "$tag_request" = true ] || [ "$GITHUB_REF_TYPE" = tag ]; then
-            if [ "$tag_request" = true ]; then
-              requested_ref="${INPUT_REF:-main}"
-              # Keep the original main commit on a rerun.
-              if [ "$requested_ref" = main ]; then requested_ref="$GITHUB_SHA"; fi
-              sha="$(git rev-parse --verify --end-of-options "${requested_ref}^{commit}")"
-            fi
             if ! git merge-base --is-ancestor "$sha" refs/remotes/origin/main; then
-              echo "::error::The release commit must be on main."
-              exit 1
+              if [ "$tag_request" = true ] || [ "$dry_run" = false ]; then
+                echo "::error::The release commit must be on main."
+                exit 1
+              fi
+              echo "::warning::A live release requires the tagged commit to be on main."
             fi
           fi
 
@@ -122,8 +122,28 @@ jobs:
             if [ "$tag_state" = missing ]; then
               create_tag=true
             else
-              echo "$tag already points to $sha."
+              echo "::notice::$tag already points to $sha."
             fi
+            if ! git diff --quiet "$GITHUB_SHA" "$sha" -- .github/workflows/release.yml; then
+              echo "::error::The release workflow differs at the target commit. Tag a newer commit."
+              exit 1
+            fi
+            if [ "$create_tag" = true ] && ! git diff --quiet refs/remotes/origin/main "$sha" -- .github/workflows; then
+              echo "::error::Tag a commit whose workflows match main, usually main's tip."
+              exit 1
+            fi
+            {
+              echo "sha=$sha"
+              echo "version=$INPUT_VERSION"
+              echo "tag=$tag"
+              echo "alpha=false"
+              echo "dry-run=$dry_run"
+              echo "create-tag=$create_tag"
+              echo "tag-request=true"
+              echo "dist-tag=latest"
+            } >> "$GITHUB_OUTPUT"
+            node scripts/release.mjs verify-stable "$sha" "$tag" > /dev/null
+            exit 0
           fi
 
           if [ "$alpha" = true ]; then
@@ -165,21 +185,28 @@ jobs:
             exit 1
           fi
           repo="repos/$GITHUB_REPOSITORY"
-          # Verify may have run before another request created this tag.
-          existing="$(gh api "$repo/git/matching-refs/tags/$TAG" \
-            --jq '.[] | select(.ref == "refs/tags/'"$TAG"'") | [.object.type, .object.sha] | @tsv')"
-          if [ -n "$existing" ]; then
-            IFS=$'\t' read -r type sha <<< "$existing"
+          check_existing_tag() {
+            local target type sha
+            target="$(gh api "$repo/git/matching-refs/tags/$TAG" \
+              --jq '.[] | select(.ref == "refs/tags/'"$TAG"'") | [.object.type, .object.sha] | @tsv')" || return 2
+            if [ -z "$target" ]; then return 1; fi
+            IFS=$'\t' read -r type sha <<< "$target"
             while [ "$type" = tag ]; do
-              target="$(gh api "$repo/git/tags/$sha" --jq '[.object.type, .object.sha] | @tsv')"
+              target="$(gh api "$repo/git/tags/$sha" --jq '[.object.type, .object.sha] | @tsv')" || return 2
               IFS=$'\t' read -r type sha <<< "$target"
             done
             if [ "$type" != commit ] || [ "$sha" != "$RELEASE_SHA" ]; then
               echo "::error::$TAG exists and does not point to $RELEASE_SHA."
-              exit 1
+              return 2
             fi
-            echo "$TAG already points to $RELEASE_SHA."
+            echo "::notice::$TAG already points to $RELEASE_SHA."
+          }
+
+          # Verify may have run before another request created this tag.
+          if check_existing_tag; then
             exit 0
+          elif [ "$?" != 1 ]; then
+            exit 1
           fi
           tag_sha="$(gh api --method POST "$repo/git/tags" \
             -f tag="$TAG" -f message="$TAG" -f object="$RELEASE_SHA" -f type=commit --jq .sha)"
@@ -189,12 +216,36 @@ jobs:
             echo "::error::$RELEASE_SHA is no longer on main."
             exit 1
           fi
-          gh api --method POST "$repo/git/refs" \
-            -f ref="refs/tags/$TAG" -f sha="$tag_sha" --jq .ref
+          workflow_tree() {
+            local root github_dir
+            root="$(gh api "$repo/git/commits/$1" --jq .tree.sha)" || return 1
+            github_dir="$(gh api "$repo/git/trees/$root" \
+              --jq '.tree[] | select(.path == ".github" and .type == "tree") | .sha')" || return 1
+            if [ -n "$github_dir" ]; then
+              gh api "$repo/git/trees/$github_dir" \
+                --jq '.tree[] | select(.path == "workflows" and .type == "tree") | .sha'
+            fi
+          }
+
+          target_workflows="$(workflow_tree "$RELEASE_SHA")"
+          main_workflows="$(workflow_tree "$main_sha")"
+          if [ "$target_workflows" != "$main_workflows" ]; then
+            echo "::error::Tag a commit whose workflows match main, usually main's tip."
+            exit 1
+          fi
+
+          if response="$(gh api --include --method POST "$repo/git/refs" \
+            -f ref="refs/tags/$TAG" -f sha="$tag_sha")"; then
+            echo "Created refs/tags/$TAG."
+          elif [[ "$response" =~ ^HTTP/[^[:space:]]+[[:space:]]+422([[:space:]]|$) ]] && check_existing_tag; then
+            exit 0
+          else
+            exit 1
+          fi
 
   ci:
     needs: verify
-    if: needs.verify.outputs.tag-request == 'false' || needs.verify.outputs.dry-run == 'true'
+    if: needs.verify.outputs.tag-request == 'false'
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] actionlint compatibility
@@ -203,7 +254,7 @@ jobs:
 
   audit:
     needs: verify
-    if: needs.verify.outputs.tag-request == 'false' || needs.verify.outputs.dry-run == 'true'
+    if: needs.verify.outputs.tag-request == 'false'
     permissions:
       contents: read
     uses: ./.github/workflows/actions-audit.yml # zizmor: ignore[self-repository] actionlint compatibility
@@ -213,6 +264,7 @@ jobs:
   pack:
     outputs:
       artifact: ${{ steps.artifact.outputs.name }}
+      sha: ${{ steps.pack-commit.outputs.sha }}
     needs: [verify, ci, audit]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -232,6 +284,9 @@ jobs:
           ref: ${{ needs.verify.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Record the commit being packaged
+        id: pack-commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -338,7 +393,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.verify.outputs.tag }}
-          RELEASE_SHA: ${{ needs.verify.outputs.sha }}
+          RELEASE_SHA: ${{ needs.pack.outputs.sha }}
         run: |
           repo="repos/$GITHUB_REPOSITORY"
           target="$(gh api "$repo/git/ref/tags/$TAG" --jq '[.object.type, .object.sha] | @tsv')"
@@ -372,12 +427,23 @@ jobs:
         with:
           name: ${{ needs.pack.outputs.artifact }}
           path: tarballs
+      - name: Check for an existing GitHub release
+        id: existing-release
+        run: |
+          if is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            if [ "$is_draft" != false ]; then
+              echo "::error::$TAG has an interrupted draft release. Finish or remove the draft before rerunning."
+              exit 1
+            fi
+            echo "$TAG already has a GitHub release."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Verify the live release tag
         if: needs.verify.outputs.alpha == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.verify.outputs.tag }}
-          RELEASE_SHA: ${{ needs.verify.outputs.sha }}
+          RELEASE_SHA: ${{ needs.pack.outputs.sha }}
         run: |
           repo="repos/$GITHUB_REPOSITORY"
           target="$(gh api "$repo/git/ref/tags/$TAG" --jq '[.object.type, .object.sha] | @tsv')"
@@ -391,15 +457,8 @@ jobs:
             exit 1
           fi
       - name: Create the GitHub release
+        if: steps.existing-release.outputs.exists != 'true'
         run: |
-          if is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)"; then
-            if [ "$is_draft" = true ]; then
-              echo "::error::$TAG has an interrupted draft release. Finish or remove the draft before rerunning."
-              exit 1
-            fi
-            echo "$TAG already has a GitHub release."
-            exit 0
-          fi
           gh release create "$TAG" tarballs/*.tgz --verify-tag --title "$TAG" --notes-file tarballs/release-notes.md
 
   forward-merge:

@@ -42,7 +42,7 @@ jobs:
             --jq 'any(.[]; .ref == "refs/heads/prerelease/alpha")')"
           echo "exists=$exists" >> "$GITHUB_OUTPUT"
           if [ "$exists" = "false" ]; then
-            echo "Create prerelease/alpha after the first stable release. See RELEASING.md."
+            echo "::notice::prerelease/alpha does not exist. Nothing to forward-merge."
           fi
       - if: steps.alpha.outputs.exists == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,7 +68,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          # The write token goes in an HTTP header for the push, never into a remote URL,
+          # The token goes in an HTTP header for commands in this push step, never into a remote URL,
           # where it would show up in error messages and in .git/config. The header is read from an environment
           # variable that exists only for that command (--config-env), so it isn't in the process arguments either.
           # The header is a derived value, so mask it.
@@ -80,7 +80,7 @@ jobs:
           }
 
           # The tip of main now, which may be newer than the commit that started this run, and its tags.
-          git fetch --tags origin +refs/heads/main:refs/remotes/origin/main
+          remote_git fetch --tags "$remote" +refs/heads/main:refs/remotes/origin/main
           main_sha="$(git rev-parse refs/remotes/origin/main)"
 
           if git merge-base --is-ancestor "$main_sha" HEAD; then
@@ -97,7 +97,7 @@ jobs:
           if git merge-base --is-ancestor HEAD "$main_sha" && git diff --quiet HEAD "$main_sha"; then
             missing=""
             for tag in $(git tag --list 'v[0-9]*' --merged "$main_sha" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true); do
-              if ! git merge-base --is-ancestor "$tag" HEAD; then
+              if ! git merge-base --is-ancestor "refs/tags/$tag" HEAD; then
                 missing="${missing} ${tag}"
               fi
             done
@@ -135,7 +135,7 @@ jobs:
               exit 0
             fi
             git reset --hard -q "$base"
-            git fetch --no-tags origin +refs/heads/prerelease/alpha:refs/remotes/origin/prerelease/alpha
+            remote_git fetch --no-tags "$remote" +refs/heads/prerelease/alpha:refs/remotes/origin/prerelease/alpha
             if [ "$(git rev-parse refs/remotes/origin/prerelease/alpha)" = "$base" ]; then
               echo "::error::The push was rejected, but prerelease/alpha hasn't moved. Check the push error above: a branch rule, or a token without bypass or workflows write access."
               exit 1
