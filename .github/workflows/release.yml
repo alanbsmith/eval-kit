@@ -128,6 +128,10 @@ jobs:
               echo "::error::The release workflow differs at the target commit. Tag a newer commit."
               exit 1
             fi
+            if [ "$create_tag" = true ] && ! git diff --quiet refs/remotes/origin/main "$sha" -- .github/workflows; then
+              echo "::error::Tag a commit whose workflows match main, usually main's tip."
+              exit 1
+            fi
             {
               echo "sha=$sha"
               echo "version=$INPUT_VERSION"
@@ -212,6 +216,24 @@ jobs:
             echo "::error::$RELEASE_SHA is no longer on main."
             exit 1
           fi
+          workflow_tree() {
+            local root github_dir
+            root="$(gh api "$repo/git/commits/$1" --jq .tree.sha)" || return 1
+            github_dir="$(gh api "$repo/git/trees/$root" \
+              --jq '.tree[] | select(.path == ".github" and .type == "tree") | .sha')" || return 1
+            if [ -n "$github_dir" ]; then
+              gh api "$repo/git/trees/$github_dir" \
+                --jq '.tree[] | select(.path == "workflows" and .type == "tree") | .sha'
+            fi
+          }
+
+          target_workflows="$(workflow_tree "$RELEASE_SHA")"
+          main_workflows="$(workflow_tree "$main_sha")"
+          if [ "$target_workflows" != "$main_workflows" ]; then
+            echo "::error::Tag a commit whose workflows match main, usually main's tip."
+            exit 1
+          fi
+
           if response="$(gh api --include --method POST "$repo/git/refs" \
             -f ref="refs/tags/$TAG" -f sha="$tag_sha")"; then
             echo "Created refs/tags/$TAG."
