@@ -1,11 +1,11 @@
 ---
 summary: Where eval-kit stands and why the current focus is the focus, as far as the record shows.
-updated: 2026-12-05
+updated: 2026-12-06
 ---
 
 # Now
 
-**Version:** nothing is released. `runner/package.json` says `0.1.0`, and publishing `0.1.0` is #19 in [milestone 3](https://github.com/alanbsmith/eval-kit/milestone/3).
+**Version:** nothing is released. The [release workflow](../RELEASING.md) is being set up with the same stable and alpha flow as ontology-kit and repo-cortex. `runner/package.json` says `0.1.0`, and publishing `0.1.0` is #19 in [milestone 3](https://github.com/alanbsmith/eval-kit/milestone/3).
 
 ## Focus
 

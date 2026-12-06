@@ -1,0 +1,196 @@
+# Keeps prerelease/alpha up to date with main: every push to main is merged forward into it, with a merge commit and
+# never a squash, so the branches don't diverge. If the merge conflicts, a pull request is opened for a person to
+# resolve. RELEASING.md's "Alpha releases" section has the setup and how to resolve that pull request.
+#
+# It needs a secret, FORWARD_MERGE_TOKEN: a fine-grained personal access token with contents, pull requests and
+# workflows write access, whose owner may bypass the pull-request ruleset on prerelease/alpha. A push made with the
+# default GITHUB_TOKEN starts no other workflow, so that push would get no CI and no alpha. The secret belongs to the
+# `forward-merge` environment, which only `main` may deploy to, so a workflow run from any other branch can't read it.
+name: Forward merge
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Nothing by default; the job asks for what it needs.
+permissions: {}
+
+# One merge at a time, and a started one is never cancelled, or a push could be left half done.
+concurrency:
+  group: forward-merge
+  cancel-in-progress: false
+
+jobs:
+  forward-merge:
+    name: Merge main into prerelease/alpha
+    # The job holds a write token. The environment limits it to main, and this keeps the same rule in the file.
+    if: github.ref == 'refs/heads/main'
+    environment: forward-merge
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read # the token below does the writing
+    steps:
+      - name: Check whether alpha is set up
+        id: alpha
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          exists="$(gh api "repos/$GH_REPO/git/matching-refs/heads/prerelease/alpha" \
+            --jq 'any(.[]; .ref == "refs/heads/prerelease/alpha")')"
+          echo "exists=$exists" >> "$GITHUB_OUTPUT"
+          if [ "$exists" = "false" ]; then
+            echo "Create prerelease/alpha after the first stable release. See RELEASING.md."
+          fi
+      - if: steps.alpha.outputs.exists == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/prerelease/alpha
+          # The merge needs both histories, and the tags.
+          fetch-depth: 0
+          # Checkout uses the read-only workflow token.
+          persist-credentials: false
+      - name: Merge main
+        if: steps.alpha.outputs.exists == 'true'
+        id: merge
+        env:
+          FORWARD_MERGE_TOKEN: ${{ secrets.FORWARD_MERGE_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          if [ -z "$FORWARD_MERGE_TOKEN" ]; then
+            echo "::error::Set FORWARD_MERGE_TOKEN on the forward-merge environment."
+            exit 1
+          fi
+          # The merge commit needs an author. GitHub's Actions bot is a sensible one, since the workflow makes it.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # The write token goes in an HTTP header for the push, never into a remote URL,
+          # where it would show up in error messages and in .git/config. The header is read from an environment
+          # variable that exists only for that command (--config-env), so it isn't in the process arguments either.
+          # The header is a derived value, so mask it.
+          remote="https://github.com/${GH_REPO}.git"
+          auth="$(printf 'x-access-token:%s' "$FORWARD_MERGE_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::${auth}"
+          remote_git() {
+            GIT_AUTH_HEADER="AUTHORIZATION: basic ${auth}" git --config-env="http.https://github.com/.extraheader=GIT_AUTH_HEADER" "$@"
+          }
+
+          # The tip of main now, which may be newer than the commit that started this run, and its tags.
+          git fetch --tags origin +refs/heads/main:refs/remotes/origin/main
+          main_sha="$(git rev-parse refs/remotes/origin/main)"
+
+          if git merge-base --is-ancestor "$main_sha" HEAD; then
+            echo "prerelease/alpha already has ${main_sha}."
+            exit 0
+          fi
+
+          # After prerelease/alpha is merged into main (a stable release), main is alpha's tip plus a merge commit.
+          # If main has gained nothing else, merging it back would add a commit with the same files, and that
+          # commit would publish an alpha identical to the last one. So when alpha is an ancestor of main and the
+          # two trees match, there is nothing to merge. The exception is a new stable tag: alpha numbers its
+          # versions from the newest stable tag it can reach, so alpha has to reach every stable tag that main
+          # does, even if that takes a merge with no changes.
+          if git merge-base --is-ancestor HEAD "$main_sha" && git diff --quiet HEAD "$main_sha"; then
+            missing=""
+            for tag in $(git tag --list 'v[0-9]*' --merged "$main_sha" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true); do
+              if ! git merge-base --is-ancestor "$tag" HEAD; then
+                missing="${missing} ${tag}"
+              fi
+            done
+            if [ -z "$missing" ]; then
+              echo "main (${main_sha}) has the same files as prerelease/alpha; nothing to merge."
+              exit 0
+            fi
+            echo "main has the same files, but prerelease/alpha can't reach${missing}; merging so it can."
+          fi
+
+          # prerelease/alpha can move between the checkout and the push, for example when a pull request merges
+          # into it, and the push is then rejected as non-fast-forward. Refetch, merge again and push again, up to
+          # three times. A merge that conflicts is handed to the next step, which opens a pull request. Any other
+          # merge failure fails the run, and so does a push that keeps failing, because a pull request wouldn't
+          # help with those.
+          for attempt in 1 2 3; do
+            base="$(git rev-parse HEAD)"
+            if ! git merge --no-ff -m "chore: Merge main into prerelease/alpha" "$main_sha"; then
+              # MERGE_HEAD can also exist when a clean merge failed to commit (a signing error, say), so only
+              # unmerged files mean a conflict.
+              if [ -n "$(git diff --name-only --diff-filter=U)" ]; then
+                git merge --abort
+                {
+                  echo "conflict=true"
+                  echo "main-sha=${main_sha}"
+                } >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              git merge --abort 2>/dev/null || true
+              echo "::error::git merge failed without a conflict (see its output above)."
+              exit 1
+            fi
+            if remote_git push "$remote" HEAD:refs/heads/prerelease/alpha; then
+              echo "Merged ${main_sha} into prerelease/alpha."
+              exit 0
+            fi
+            git reset --hard -q "$base"
+            git fetch --no-tags origin +refs/heads/prerelease/alpha:refs/remotes/origin/prerelease/alpha
+            if [ "$(git rev-parse refs/remotes/origin/prerelease/alpha)" = "$base" ]; then
+              echo "::error::The push was rejected, but prerelease/alpha hasn't moved. Check the push error above: a branch rule, or a token without bypass or workflows write access."
+              exit 1
+            fi
+            echo "prerelease/alpha moved (attempt ${attempt}); merging again."
+            git reset --hard -q refs/remotes/origin/prerelease/alpha
+            if git merge-base --is-ancestor "$main_sha" HEAD; then
+              echo "prerelease/alpha already has ${main_sha}."
+              exit 0
+            fi
+          done
+          echo "::error::prerelease/alpha moved on each of three attempts to push the merge. Run this workflow again."
+          exit 1
+      # The merge conflicted. One conflict pull request at a time, so they don't pile up behind a person who hasn't
+      # got to it. When it is merged, the next push to main (or a run by hand) merges whatever main has gained since.
+      - name: Open a pull request for the conflict
+        if: steps.merge.outputs.conflict == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.FORWARD_MERGE_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          MAIN_SHA: ${{ steps.merge.outputs.main-sha }}
+        run: |
+          set -eu
+          remote="https://github.com/${GH_REPO}.git"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+          echo "::add-mask::${auth}"
+          remote_git() {
+            GIT_AUTH_HEADER="AUTHORIZATION: basic ${auth}" git --config-env="http.https://github.com/.extraheader=GIT_AUTH_HEADER" "$@"
+          }
+
+          # A branch from this repository only: a fork could name its branch forward-merge/something too.
+          open_pr="$(gh pr list --base prerelease/alpha --state open --limit 200 --json number,headRefName,isCrossRepository \
+            --jq '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith("forward-merge/")))][0].number // empty')"
+          if [ -n "$open_pr" ]; then
+            gh pr comment "$open_pr" --body "$(printf 'main moved on to %s, and merging it into prerelease/alpha conflicts too. No new pull request was opened. Resolve and merge this one with a merge commit, then run the **Forward merge** workflow to bring in the newer main.' "$MAIN_SHA")"
+            echo "::warning::Forward-merge pull request #${open_pr} is still open; commented on it instead of opening another."
+            exit 0
+          fi
+
+          # The pull request's branch starts at main's commit. A person merges prerelease/alpha into it (or uses
+          # the web editor on the pull request) and resolves the conflicts there. The token makes the push and the
+          # pull request, so their checks run. The branch is never force-pushed: one left from an earlier run is
+          # reused when it has main's commit, and anything else is for a person to look at.
+          branch="forward-merge/main-${MAIN_SHA:0:7}"
+          if [ -n "$(remote_git ls-remote --heads "$remote" "refs/heads/${branch}")" ]; then
+            remote_git fetch --no-tags "$remote" "refs/heads/${branch}"
+            if ! git merge-base --is-ancestor "$MAIN_SHA" FETCH_HEAD; then
+              echo "::error::${branch} exists but doesn't have ${MAIN_SHA}. Delete the branch or open the pull request from it by hand."
+              exit 1
+            fi
+            echo "Reusing ${branch}."
+          else
+            remote_git push "$remote" "${MAIN_SHA}:refs/heads/${branch}"
+          fi
+          gh pr create --base prerelease/alpha --head "$branch" \
+            --title "chore: Merge main into prerelease/alpha" \
+            --body "$(printf '## Summary\n\nMerging main (%s) into prerelease/alpha conflicts. Merge prerelease/alpha into this branch, resolve the conflicts, then choose **Create a merge commit** so the branches stay in sync. RELEASING.md has the steps.\n\n' "$MAIN_SHA")"
+          echo "::warning::Merging main into prerelease/alpha conflicts. Opened a pull request from ${branch}."
