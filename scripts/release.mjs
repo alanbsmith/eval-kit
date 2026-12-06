@@ -15,14 +15,17 @@ function stableTags(ref) {
     .filter((tag) => stableTag.test(tag));
 }
 
-function alphaVersion() {
+function alphaVersion(allowMissingStable) {
   if (git("rev-parse", "--is-shallow-repository") !== "false") {
     throw new Error("Alpha versions require a full clone.");
   }
 
   const tags = stableTags("HEAD");
   const newest = tags[0];
-  if (!newest) throw new Error("Publish the first stable release before computing an alpha version.");
+  if (!newest) {
+    if (allowMissingStable) return "";
+    throw new Error("Publish the first stable release before computing an alpha version.");
+  }
 
   const [, major, minor] = stableTag.exec(newest);
   const baseline = `v${major}.${minor}.0`;
@@ -98,7 +101,7 @@ function resolveRef(ref, runSha) {
 }
 
 function run([command, value, commit]) {
-  if (command === "alpha-version") return alphaVersion();
+  if (command === "alpha-version") return alphaVersion(value === "--allow-missing-stable");
   if (command === "resolve-ref") return resolveRef(value, commit);
   if (command === "tag-state") return tagState(value, commit);
 
@@ -123,7 +126,7 @@ function run([command, value, commit]) {
       return `Set ${manifestPath} version to ${value}.`;
     default:
       throw new Error(
-        "Usage: node scripts/release.mjs <version|notes <tag>|alpha-version|set-version <version>|tag-state <tag> <sha>|verify-stable <sha> [tag]|resolve-ref <ref> <run-sha>>",
+        "Usage: node scripts/release.mjs <version|notes <tag>|alpha-version [--allow-missing-stable]|set-version <version>|tag-state <tag> <sha>|verify-stable <sha> [tag]|resolve-ref <ref> <run-sha>>",
       );
   }
 }
