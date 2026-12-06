@@ -1,6 +1,6 @@
 ---
 summary: Separate owner approvals gate stable tag creation and publishing before main merges forward into alpha.
-status: proposed
+status: accepted
 decided-by: owner, on a recommendation
 date: 2026-12-06
 updated: 2026-12-06
