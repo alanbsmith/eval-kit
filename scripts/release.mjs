@@ -85,7 +85,8 @@ function resolveRef(ref, runSha) {
 
   const branch = `refs/remotes/origin/${ref}`;
   try {
-    if (git("check-ref-format", "--branch", ref) !== ref) throw new Error("Expected a branch name.");
+    const branchName = execFileSync("git", ["check-ref-format", "--branch", ref], { encoding: "utf8" });
+    if (branchName.replace(/\n$/, "") !== ref) throw new Error("Expected a branch name.");
     const auth = process.env.GIT_AUTH_HEADER
       ? ["--config-env=http.https://github.com/.extraheader=GIT_AUTH_HEADER"]
       : [];

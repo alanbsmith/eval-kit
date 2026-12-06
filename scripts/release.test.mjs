@@ -114,13 +114,15 @@ await test("release ref resolution pins main and distinguishes origin branches f
   const remote = join(cwd, ".git", "origin.git");
   git("init", "--bare", remote);
   git("remote", "add", "origin", remote);
-  git("push", "origin", "HEAD:refs/heads/collision", "refs/tags/tag-only");
+  const branchWithSpace = "release-candidate\u00a0";
+  git("push", "origin", "HEAD:refs/heads/collision", `HEAD:refs/heads/${branchWithSpace}`, "refs/tags/tag-only");
   // Keep an older tracking ref so resolution must fetch the branch to find the tip.
   git("update-ref", "refs/remotes/origin/collision", started);
   git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
 
   assert.equal(run("resolve-ref", "main", started).stdout.trim(), started);
   assert.equal(run("resolve-ref", "collision", started).stdout.trim(), tip);
+  assert.equal(run("resolve-ref", branchWithSpace, started).stdout.trim(), tip);
   assert.equal(run("resolve-ref", tip.toUpperCase(), started).stdout.trim(), tip);
   for (const ref of ["tag-only", "refs/tags/collision", tip.slice(0, 8), "HEAD", "collision~1", "@{-1}"]) {
     assert.match(run("resolve-ref", ref, started).stderr, /branch on origin or a full commit SHA/);

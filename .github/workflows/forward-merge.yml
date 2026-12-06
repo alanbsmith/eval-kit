@@ -140,9 +140,13 @@ jobs:
               echo "::error::The push was rejected, but prerelease/alpha hasn't moved. Check the push error above: a branch rule, or a token without bypass or workflows write access."
               exit 1
             fi
-            echo "prerelease/alpha moved (attempt ${attempt}); merging again."
+            echo "prerelease/alpha moved (attempt ${attempt})."
             git reset --hard -q refs/remotes/origin/prerelease/alpha
           done
+          if git merge-base --is-ancestor "$main_sha" HEAD; then
+            echo "::notice::prerelease/alpha already has ${main_sha}."
+            exit 0
+          fi
           echo "::error::prerelease/alpha moved on each of three attempts to push the merge. Run this workflow again."
           exit 1
       # The merge conflicted. One conflict pull request at a time, so they don't pile up behind a person who hasn't
