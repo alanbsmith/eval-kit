@@ -1,9 +1,10 @@
 ---
 summary: Packages publish as @alanbsmith/eval-kit-<name> because the @eval-kit and @eval npm scopes belong to others.
-status: accepted
+status: superseded
 decided-by: owner, on a recommendation
 date: 2026-11-15
 updated: 2026-12-05
+superseded-by: "0016"
 links: ["#18", "#66", "#19"]
 ---
 
