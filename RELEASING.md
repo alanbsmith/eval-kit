@@ -10,7 +10,26 @@ The workspace currently ships `@alanbsmith/eval-kit-runner`. Stable releases use
 
 An existing tag on the requested commit lets the tagging run finish without changing it. A tag on a different commit stops the run. If publishing fails, use **Re-run failed jobs** on the tag-triggered run. After the tarball artifact expires at seven days, use **Re-run all jobs** to rebuild it. Publishing skips a version already on npm and refuses to move `latest` back to an older version. You can also recover by dispatching Release from the existing tag with **dry-run** off and the version input blank.
 
-For a manual release, push an annotated `vX.Y.Z` tag at the reviewed release commit on `main`. The tag triggers the same checks, publishing, GitHub release, and forward merge with the single `release` approval.
+### If the workflow can't run
+
+**Open the release PR from alpha.** Run these commands in Bash:
+
+```bash
+sha=$(gh api repos/alanbsmith/eval-kit/git/ref/heads/prerelease/alpha --jq .object.sha) &&
+  gh api repos/alanbsmith/eval-kit/git/refs -f ref=refs/heads/merge/prerelease-alpha-into-main -f sha="$sha" &&
+  gh pr create --repo alanbsmith/eval-kit --base main --head merge/prerelease-alpha-into-main
+```
+
+If the branch already exists, use the open PR. If no open PR uses it, delete the leftover branch and rerun the commands. Merge the release PR with **Create a merge commit**.
+
+**Create the release tag by hand.** Substitute the release version and the reviewed release commit on `main`:
+
+```bash
+git tag -a vX.Y.Z <release-commit> -m "vX.Y.Z" &&
+  git push origin refs/tags/vX.Y.Z
+```
+
+The tag triggers the usual checks, publishing, GitHub release, and forward merge. Approve the `release` deployment in the tag-triggered run.
 
 ## Alpha releases
 
