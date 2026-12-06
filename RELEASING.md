@@ -47,24 +47,3 @@ tarballs="$(mktemp -d)"
 pnpm --filter @alanbsmith/eval-kit-runner pack --pack-destination "$tarballs"
 npm publish "$tarballs"/*.tgz --access public --tag bootstrap --provenance=false
 ```
-
-### Moving an existing tag token
-
-For a repository configured with the earlier combined workflow, create the protected tagging environment and enter the existing token at the GitHub CLI prompt. In fish, run:
-
-```fish
-set repo alanbsmith/eval-kit
-set owner_id (gh api user --jq .id)
-printf '{"reviewers":[{"type":"User","id":%s}],"prevent_self_review":false,"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}\n' "$owner_id" |
-    gh api --method PUT repos/$repo/environments/release-tag --input -
-and gh api --method POST repos/$repo/environments/release-tag/deployment-branch-policies -f name=main -f type=branch
-and gh secret set RELEASE_TOKEN --env release-tag --repo $repo
-```
-
-After the new secret is set, remove the old copy and the `main` policy from the publish environment:
-
-```fish
-gh secret delete RELEASE_TOKEN --env release --repo $repo
-and set main_policy (gh api repos/$repo/environments/release/deployment-branch-policies --jq '.branch_policies[] | select(.name == "main" and .type == "branch") | .id')
-and gh api --method DELETE repos/$repo/environments/release/deployment-branch-policies/$main_policy
-```
