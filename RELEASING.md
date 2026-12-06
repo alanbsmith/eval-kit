@@ -5,7 +5,7 @@ The workspace currently ships `@alanbsmith/eval-kit-runner`. Stable releases use
 ## Stable releases
 
 1. If releasing from alpha, run **Actions → Release from alpha → Run workflow** on `main` and open the PR linked in the run summary. Otherwise, open a release PR against `main`. Update the version in `runner/package.json` and prepare the [changelog](CHANGELOG.md) entry under `### X.Y.Z (YYYY-MM-DD)`. Review and merge the PR. For a release from alpha, use **Create a merge commit** to preserve alpha history.
-2. In **Actions → Release → Run workflow**, select `main` and enter the version, such as `0.1.0`. Keep the default `ref` of `main` to use the commit that started the run. You can also enter a branch on origin or a full commit SHA. The resolved commit must be on `main`. To create a new tag, use a commit whose workflows match `main`, usually the tip of `main`. The tag job checks again after approval. Leave **dry-run** on to verify the version and ref without tagging. To run CI, build and install the tarball, and dry-run npm publishing, leave the version input blank and select the ref to test.
+2. In **Actions → Release → Run workflow**, select `main` and enter the version, such as `0.1.0`. Keep the default `ref` of `main` to use the commit that started the run. You can also enter a branch on origin or a full commit SHA. The resolved commit must be on `main`. Use a commit whose workflows match `main`, usually the tip of `main`. Verification checks this even in a dry run or when the tag already exists. The tag job checks again after approval. Leave **dry-run** on to verify the version and ref without tagging. To run CI, build and install the tarball, and dry-run npm publishing, leave the version input blank and select the ref to test.
 3. Run Release again with **dry-run** off and approve the `release-tag` deployment. That run creates the annotated tag. Approve the separate `release` deployment in the run triggered by the tag. The second run builds, tests and publishes the tarball with npm provenance, creates the GitHub release, and dispatches Forward merge.
 
 After merging from alpha, delete the throwaway head branch if GitHub leaves it in place. Keep `prerelease/alpha` for future releases.
@@ -36,7 +36,7 @@ The tag triggers the usual checks, publishing, GitHub release, and forward merge
 
 ## GitHub release environments
 
-Require owner approval on `release` and `release-tag`, with self-review allowed. Leave `forward-merge` without a required reviewer so pushes to `main` can merge forward automatically and **Release from alpha** can open its PR without another approval.
+Require owner approval on `release` and `release-tag`. Restrict `forward-merge` to `main` for forward merges and release PR preparation.
 
 | Environment     | Allowed refs                                | Environment secret                                                                                          |
 | --------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -50,7 +50,7 @@ Run these commands in Bash as the repository owner. On an existing environment, 
 repo=alanbsmith/eval-kit
 owner_id=$(gh api users/alanbsmith --jq .id)
 for env_name in release release-tag; do
-  printf '{"reviewers":[{"type":"User","id":%s}],"prevent_self_review":false,"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}\n' "$owner_id" |
+  printf '{"reviewers":[{"type":"User","id":%s}],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}\n' "$owner_id" |
     gh api --method PUT "repos/$repo/environments/$env_name" --input -
 done
 printf '%s\n' '{"reviewers":[],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}' |

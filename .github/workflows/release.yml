@@ -49,21 +49,28 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
-      - name: Fetch main for the stable ancestry check
+      - name: Fetch main and resolve the release ref
+        id: release-ref
         if: github.ref_type == 'tag' || (github.ref == 'refs/heads/main' && inputs.version != '')
         env:
           GH_TOKEN: ${{ github.token }}
+          INPUT_REF: ${{ inputs.ref }}
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
           echo "::add-mask::$auth"
           GIT_AUTH_HEADER="AUTHORIZATION: basic $auth" git \
             --config-env=http.https://github.com/.extraheader=GIT_AUTH_HEADER \
             fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if [ -n "$INPUT_VERSION" ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+            sha="$(GIT_AUTH_HEADER="AUTHORIZATION: basic $auth" node scripts/release.mjs resolve-ref "${INPUT_REF:-main}" "$GITHUB_SHA")"
+            echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          fi
       - name: Resolve and validate the release
         id: release
         env:
           INPUT_VERSION: ${{ inputs.version }}
-          INPUT_REF: ${{ inputs.ref }}
+          RESOLVED_SHA: ${{ steps.release-ref.outputs.sha }}
           INPUT_DRY_RUN: ${{ inputs.dry-run }}
           PRIVATE_REPO: ${{ github.event.repository.private }}
         run: |
@@ -105,7 +112,7 @@ jobs:
           fi
 
           if [ "$tag_request" = true ]; then
-            sha="$(node scripts/release.mjs resolve-ref "${INPUT_REF:-main}" "$GITHUB_SHA")"
+            sha="$RESOLVED_SHA"
           fi
           if [ "$tag_request" = true ] || [ "$GITHUB_REF_TYPE" = tag ]; then
             if ! git merge-base --is-ancestor "$sha" refs/remotes/origin/main; then
@@ -128,7 +135,7 @@ jobs:
               echo "::error::The release workflow differs at the target commit. Tag a newer commit."
               exit 1
             fi
-            if [ "$create_tag" = true ] && ! git diff --quiet refs/remotes/origin/main "$sha" -- .github/workflows; then
+            if ! git diff --quiet refs/remotes/origin/main "$sha" -- .github/workflows; then
               echo "::error::Tag a commit whose workflows match main, usually main's tip."
               exit 1
             fi
@@ -374,41 +381,39 @@ jobs:
             }
             return 0;
           };
-          const alreadyPublished = Object.hasOwn(versions, VERSION);
-          const stale = [tags.latest, ...(ALPHA === "true" ? [tags.alpha] : [])]
-            .filter(Boolean)
-            .some((value) => compare(value, VERSION) > 0);
-          if (stale && ALPHA !== "true" && !alreadyPublished) {
-            throw new Error(`A newer stable version is already published. Refusing to release ${VERSION}.`);
-          }
-          if (alreadyPublished || stale) {
-            console.error(alreadyPublished ? `${VERSION} is already published.` : `A newer version supersedes ${VERSION}.`);
+          if (Object.hasOwn(versions, VERSION)) {
+            console.error(`${VERSION} is already published.`);
             console.log("publish=false");
           } else {
+            if (ALPHA === "true") {
+              const staleTag = ["alpha", "latest"].find((name) => tags[name] && compare(tags[name], VERSION) > 0);
+              if (staleTag) throw new Error(`${VERSION} is older than ${staleTag} (${tags[staleTag]}); refusing to publish a stale alpha.`);
+            } else if (tags.latest && compare(tags.latest, VERSION) > 0) {
+              throw new Error(`v${VERSION} is older than latest (${tags.latest}); publishing it would move latest backward.`);
+            }
             console.log("publish=true");
           }
           NODE
-      - name: Verify the live release tag
-        if: needs.verify.outputs.alpha == 'false'
+      - name: Publish the tarball
+        if: steps.registry.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.verify.outputs.tag }}
           RELEASE_SHA: ${{ needs.pack.outputs.sha }}
         run: |
-          repo="repos/$GITHUB_REPOSITORY"
-          target="$(gh api "$repo/git/ref/tags/$TAG" --jq '[.object.type, .object.sha] | @tsv')"
-          IFS=$'\t' read -r type sha <<< "$target"
-          while [ "$type" = tag ]; do
-            target="$(gh api "$repo/git/tags/$sha" --jq '[.object.type, .object.sha] | @tsv')"
+          if [ "$ALPHA" = false ]; then
+            repo="repos/$GITHUB_REPOSITORY"
+            target="$(gh api "$repo/git/ref/tags/$TAG" --jq '[.object.type, .object.sha] | @tsv')"
             IFS=$'\t' read -r type sha <<< "$target"
-          done
-          if [ "$type" != commit ] || [ "$sha" != "$RELEASE_SHA" ]; then
-            echo "::error::$TAG no longer points to the packaged commit $RELEASE_SHA."
-            exit 1
+            while [ "$type" = tag ]; do
+              target="$(gh api "$repo/git/tags/$sha" --jq '[.object.type, .object.sha] | @tsv')"
+              IFS=$'\t' read -r type sha <<< "$target"
+            done
+            if [ "$type" != commit ] || [ "$sha" != "$RELEASE_SHA" ]; then
+              echo "::error::$TAG no longer points to the packaged commit $RELEASE_SHA."
+              exit 1
+            fi
           fi
-      - name: Publish the tarball
-        if: steps.registry.outputs.publish == 'true'
-        run: |
           npm publish ./tarballs/*.tgz --access public --tag "$DIST_TAG" --provenance
 
   github-release:
@@ -427,24 +432,22 @@ jobs:
         with:
           name: ${{ needs.pack.outputs.artifact }}
           path: tarballs
-      - name: Check for an existing GitHub release
-        id: existing-release
+      - name: Create the GitHub release
+        env:
+          RELEASE_SHA: ${{ needs.pack.outputs.sha }}
         run: |
-          if is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)"; then
-            if [ "$is_draft" != false ]; then
+          if lookup="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>&1)"; then
+            if [ "$lookup" != false ]; then
               echo "::error::$TAG has an interrupted draft release. Finish or remove the draft before rerunning."
               exit 1
             fi
             echo "$TAG already has a GitHub release."
-            echo "exists=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          elif [ "$lookup" != "release not found" ]; then
+            echo "$lookup" >&2
+            exit 1
           fi
-      - name: Verify the live release tag
-        if: needs.verify.outputs.alpha == 'false'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.verify.outputs.tag }}
-          RELEASE_SHA: ${{ needs.pack.outputs.sha }}
-        run: |
+
           repo="repos/$GITHUB_REPOSITORY"
           target="$(gh api "$repo/git/ref/tags/$TAG" --jq '[.object.type, .object.sha] | @tsv')"
           IFS=$'\t' read -r type sha <<< "$target"
@@ -456,9 +459,6 @@ jobs:
             echo "::error::$TAG no longer points to the packaged commit $RELEASE_SHA."
             exit 1
           fi
-      - name: Create the GitHub release
-        if: steps.existing-release.outputs.exists != 'true'
-        run: |
           gh release create "$TAG" tarballs/*.tgz --verify-tag --title "$TAG" --notes-file tarballs/release-notes.md
 
   forward-merge:

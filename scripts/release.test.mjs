@@ -30,7 +30,7 @@ function fixture(context) {
   git("add", ".");
   git("commit", "-qm", "Initial commit");
   const advance = (subject) => git("commit", "--allow-empty", "-qm", subject);
-  return { git, run, changelog, advance };
+  return { cwd, git, run, changelog, advance };
 }
 
 await test("stable notes require a matching tag and a dated entry", (context) => {
@@ -103,7 +103,7 @@ await test("stable verification reads the selected commit rather than the checko
 });
 
 await test("release ref resolution pins main and distinguishes origin branches from tags", (context) => {
-  const { git, run, advance } = fixture(context);
+  const { cwd, git, run, advance } = fixture(context);
   const started = git("rev-parse", "HEAD");
   git("tag", "tag-only");
   git("tag", "-a", "collision", "-m", "Tag with the same name as a remote branch");
@@ -111,14 +111,21 @@ await test("release ref resolution pins main and distinguishes origin branches f
   advance("Main advances");
   const tip = git("rev-parse", "HEAD");
   git("update-ref", "refs/remotes/origin/main", tip);
-  git("update-ref", "refs/remotes/origin/collision", tip);
+  const remote = join(cwd, ".git", "origin.git");
+  git("init", "--bare", remote);
+  git("remote", "add", "origin", remote);
+  const branchWithSpace = "release-candidate\u00a0";
+  git("push", "origin", "HEAD:refs/heads/collision", `HEAD:refs/heads/${branchWithSpace}`, "refs/tags/tag-only");
+  // Keep an older tracking ref so resolution must fetch the branch to find the tip.
+  git("update-ref", "refs/remotes/origin/collision", started);
   git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
 
   assert.equal(run("resolve-ref", "main", started).stdout.trim(), started);
   assert.equal(run("resolve-ref", "collision", started).stdout.trim(), tip);
-  assert.equal(run("resolve-ref", tip, started).stdout.trim(), tip);
-  for (const ref of ["tag-only", "refs/tags/collision", tip.slice(0, 8), "HEAD", "collision~1"]) {
+  assert.equal(run("resolve-ref", branchWithSpace, started).stdout.trim(), tip);
+  assert.equal(run("resolve-ref", tip.toUpperCase(), started).stdout.trim(), tip);
+  for (const ref of ["tag-only", "refs/tags/collision", tip.slice(0, 8), "HEAD", "collision~1", "@{-1}"]) {
     assert.match(run("resolve-ref", ref, started).stderr, /branch on origin or a full commit SHA/);
   }
-  assert.match(run("resolve-ref", annotation, started).stderr, /must name a commit/);
+  assert.match(run("resolve-ref", annotation, started).stderr, /ref must be a branch or a commit SHA, not a tag/);
 });
