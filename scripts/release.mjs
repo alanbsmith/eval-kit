@@ -77,15 +77,19 @@ function resolveRef(ref, runSha) {
 
   if (/^[0-9a-f]{40}$/i.test(ref)) {
     const sha = ref.toLowerCase();
-    if (git("cat-file", "-t", sha) !== "commit") throw new Error("The release SHA must name a commit.");
+    if (git("cat-file", "-t", sha) !== "commit") {
+      throw new Error("ref must be a branch or a commit SHA, not a tag");
+    }
     return sha;
   }
 
   const branch = `refs/remotes/origin/${ref}`;
   try {
-    git("check-ref-format", `refs/heads/${ref}`);
-    // The synthetic origin/HEAD ref is not a branch on origin.
-    if (ref === "HEAD") throw new Error("Expected a branch name.");
+    if (git("check-ref-format", "--branch", ref) !== ref) throw new Error("Expected a branch name.");
+    const auth = process.env.GIT_AUTH_HEADER
+      ? ["--config-env=http.https://github.com/.extraheader=GIT_AUTH_HEADER"]
+      : [];
+    git(...auth, "fetch", "--no-tags", "origin", `+refs/heads/${ref}:${branch}`);
     return git("show-ref", "--verify", "--hash", branch);
   } catch {
     throw new Error("The release ref must be a branch on origin or a full commit SHA.");
