@@ -1,11 +1,11 @@
 {
-  "name": "@alanbsmith/eval-kit-runner",
+  "name": "@agent-eval-toolkit/runner",
   "version": "0.1.0",
   "description": "Runs JSONL eval cases against a model + MCP tools and writes JSONL traces.",
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/alanbsmith/eval-kit.git",
+    "url": "git+https://github.com/alanbsmith/agent-eval-toolkit.git",
     "directory": "runner"
   },
   "publishConfig": {

@@ -9,21 +9,21 @@ import { fileURLToPath } from "node:url";
 const script = fileURLToPath(new URL("./release.mjs", import.meta.url));
 
 function fixture(context) {
-  const cwd = mkdtempSync(join(tmpdir(), "eval-kit-release-"));
+  const cwd = mkdtempSync(join(tmpdir(), "agent-eval-toolkit-release-"));
   context.after(() => rmSync(cwd, { recursive: true, force: true }));
   const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
   const run = (...args) =>
     spawnSync(process.execPath, [script, ...args], {
       cwd,
       encoding: "utf8",
-      env: { ...process.env, GITHUB_REPOSITORY: "alanbsmith/eval-kit" },
+      env: { ...process.env, GITHUB_REPOSITORY: "alanbsmith/agent-eval-toolkit" },
     });
   git("init", "-qb", "main");
   git("config", "user.name", "Release test");
   git("config", "user.email", "release-test@example.com");
   git("config", "commit.gpgsign", "false");
   mkdirSync(join(cwd, "runner"));
-  writeFileSync(join(cwd, "runner/package.json"), '{"name":"@alanbsmith/eval-kit-runner","version":"0.1.0"}\n');
+  writeFileSync(join(cwd, "runner/package.json"), '{"name":"@agent-eval-toolkit/runner","version":"0.1.0"}\n');
   const changelog = (heading) =>
     writeFileSync(join(cwd, "CHANGELOG.md"), `# Changelog\n\n## Releases\n\n### ${heading}\n\nRunner notes.\n`);
   changelog("0.1.0 (unreleased)");
