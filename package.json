@@ -1,5 +1,5 @@
 {
-  "name": "eval-kit",
+  "name": "agent-eval-toolkit",
   "private": true,
   "description": "Tools for building, running and grading agent evals.",
   "type": "module",
